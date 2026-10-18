@@ -251,6 +251,9 @@ impl World {
     }
 
     fn step_vehicle(&mut self, vid: VehicleId) {
+        let start = self.vehicles[vid].pos;
+        self.vehicles[vid].trail.clear();
+        self.vehicles[vid].trail.push(start);
         let Some(order) = self.vehicles[vid].current_order() else {
             self.vehicles[vid].state = VehicleState::Idle;
             return;
@@ -289,6 +292,7 @@ impl World {
             v.progress -= 1.0;
             v.path_idx += 1;
             v.pos = v.path[v.path_idx];
+            v.trail.push(v.pos);
         }
         if v.path_idx + 1 >= v.path.len() {
             if self.execute_order(vid, order) {

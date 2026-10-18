@@ -1,0 +1,17 @@
+[package]
+name = "freightline-client"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "freightline-gui"
+path = "src/main.rs"
+
+[dependencies]
+freightline-sim = { path = "../sim" }
+anyhow.workspace = true
+clap.workspace = true
+winit = "0.30"
+softbuffer = "0.4"
+png = "0.18"

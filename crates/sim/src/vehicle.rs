@@ -43,6 +43,8 @@ pub struct Vehicle {
     pub order_idx: usize,
     pub path: Vec<Pos>,
     pub path_idx: usize,
+    #[serde(default)]
+    pub trail: Vec<Pos>,
     pub progress: f64,
     pub wait_days: u32,
     pub state: VehicleState,
@@ -62,6 +64,7 @@ impl Vehicle {
             order_idx: 0,
             path: Vec::new(),
             path_idx: 0,
+            trail: Vec::new(),
             progress: 0.0,
             wait_days: 0,
             state: VehicleState::Idle,

@@ -1,5 +1,41 @@
 # Playing and scripting
 
+## Graphical client
+
+```
+cargo run --release -p freightline-client                       new world, seed 1
+cargo run --release -p freightline-client -- --seed 7 --towns 8
+cargo run --release -p freightline-client -- --load game.json   continue a saved world
+cargo run -p freightline-client -- shot --load game.json --out frame.png --open finances
+```
+
+`--scale N` forces the pixel scale (default: the monitor's scale factor). The save button
+on the toolbar writes back to the `--load` path, or to `freightline.save.json`. The CLI's
+`save` command produces the same file, so a scenario script can set up a world for the GUI.
+
+Controls:
+
+| input | effect |
+| --- | --- |
+| left click on the map | open the window of the town, industry, station or truck under the cursor |
+| right drag | scroll |
+| wheel, `+`, `-` | zoom in and out, three levels |
+| arrows | scroll |
+| space, `1`, `2`, `3` | pause, normal (1.5 s a day), fast, fastest |
+| `R` or the road button | road tool: click the start tile, then the end tile; the route and cost preview follow the cursor; keep clicking to chain; Esc to stop |
+| `S` or the station button | station tool: click a tile; the catchment outline and the name it will get follow the cursor |
+| `T` or Buy | buy a truck at the station you click; its window opens |
+| truck window | Load or Unload a good, then click the station; click an order to remove it |
+| `V`, `F`, `P`, `H` | trucks, finances, prices, help |
+| Esc | cancel the tool, else close the top window |
+
+The toolbar has, left to right: pause, fast, fastest, finances, trucks, towns, industries,
+prices, road, station, buy truck, news, save, help. The status bar shows the date and
+speed, the last message or headline, and cash. News opens a newspaper at the bottom of the
+screen; click it to dismiss.
+
+## Terminal client
+
 ## Commands
 
 ```

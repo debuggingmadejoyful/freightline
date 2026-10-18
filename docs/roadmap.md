@@ -16,18 +16,34 @@ Known rough edges, none blocking:
 - Only one vehicle model, one company, no competitors.
 - Balance constants are first guesses. See `docs/economy.md` and `docs/log.md`.
 
-## Milestone 2: see it. Next
+## Milestone 2: see it. In progress, first cut done 2026-10-18
 
-- Pick the renderer (open decision below).
-- Isometric tile renderer for the existing map: terrain, roads, stations, towns,
-  industries, vehicles moving along their paths. OpenGFX sprites.
-- TT-style window system: draggable, overlapping panels; toolbar; the vehicle list,
-  station window, industry window, town window, finances, news ticker and newspaper.
-- Placement UI for roads and stations, vehicle purchase, order editing. Same `Command`s.
-- Time control: pause, 1x, fast forward. The sim ticks per day; the renderer interpolates
-  vehicle movement within a day.
+Done:
+- Renderer chosen: software blitter over `winit` + `softbuffer`, 8-bit OpenGFX sprites
+  decoded from the GRF container by our own loader, DOS palette with animation. No GPU
+  abstraction, no engine. See the decision log.
+- Isometric view of the existing map: terrain, roads with the right junction pieces, truck
+  stops facing their road, one building per industry, towns as a centre building with
+  decorative houses by population, trucks interpolated along their daily trail, town labels
+  and station signs, three zoom levels.
+- TT-style window system: draggable overlapping panels with caption and close box, bevelled
+  buttons, lists with wheel scrolling. Windows: trucks, truck (orders), station (market
+  there), industry, town, towns, industries, stations, finances, prices, news, newspaper,
+  help. Toolbar with pause and three speeds, status bar with date, last message and cash.
+- Mouse tools: road (click start, click end, chained), station (auto-named from catchment,
+  catchment outline shown), buy truck, order pick from the truck window. All through
+  `Command`. Errors appear as a red box at the cursor.
+- Headless `shot` command renders a frame of a saved world to PNG, which is how the client
+  is checked without a display. Two tests drive the client by simulated clicks.
 
-Exit criterion: the first_routes scenario can be built with the mouse and watched.
+Exit criterion met: the first_routes scenario can be built with the mouse and watched.
+
+Still to do before calling it closed:
+- Delete road and sell truck need sim commands first.
+- Shore sprites where water meets grass, foundations for multi-tile industries.
+- Dirty-rectangle or tile-culled drawing if a bigger map gets slow. Full redraw of a
+  64x40 map at 1280x800 is fine today.
+- The vehicle shows Waiting for one tick after a full load (known from milestone 1).
 
 ## Milestone 3: rail. Later
 
@@ -53,15 +69,12 @@ engineering in the project and is deliberately after the economy is proven.
 
 ## Open decisions
 
-1. Renderer stack for milestone 2. Options: Bevy (ECS, large ecosystem, egui available,
-   heavier, opinionated), or a thin stack on wgpu or macroquad with a hand-rolled window
-   toolkit (more plumbing, full control over the TT window feel). No recommendation
-   recorded yet; decide at the start of milestone 2 after a short spike of each drawing
-   the existing map.
-2. Sub-day ticks. The sim ticks once per day. Vehicle movement at 8 tiles a day is coarse
-   for animation and for rail signalling. Either the renderer interpolates, or the sim
-   moves to a finer tick with the economy still settling daily. Decide with milestone 2.
-3. Project name. Freightline is a working title.
+1. Project name. Freightline is a working title.
+2. Industry footprints. The sim has one tile per industry and town; the renderer draws one
+   building and decorative houses on free tiles. Multi-tile footprints would change `gen`
+   and the first_routes coordinates. Decide with milestone 4's industry lifecycle.
+3. Sub-day ticks for rail. Interpolation is enough for trucks; block signals may need the
+   sim to move vehicles in finer steps. Decide at the start of milestone 3.
 
 ## Decision log
 
@@ -75,3 +88,12 @@ engineering in the project and is deliberately after the economy is proven.
   route test losing money on a correct market. See `docs/log.md`.
 - 2026-10-18 Running costs follow TT proportions: a truck costs 6,000 and about 1,100 a
   year to run. The first guess of 30 a day exceeded a small town's whole grain budget.
+- 2026-10-18 Renderer: software blitter on `winit` + `softbuffer`, hand-rolled TT window
+  toolkit. Bevy would hold a second copy of the world in its ECS, which the architecture
+  forbids, and egui-style widgets fight the TT look. OpenGFX is 8-bit palette art made for
+  a software blitter, so one `Vec<u32>` and a sprite loop is the whole renderer.
+- 2026-10-18 Sub-day movement is a renderer concern. The sim records the tiles a vehicle
+  passed through in a day (`Vehicle::trail`) and the client interpolates along it. The
+  economy still settles daily.
+- 2026-10-18 OpenGFX base GRF is committed under `assets/opengfx` with its licence. The
+  extra GRF is a NewGRF with its own numbering and is not used.

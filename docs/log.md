@@ -36,3 +36,28 @@ Reference numbers, seed 1, `scenarios/first_routes.txt` then run to day 3600:
 
 With no transport at all, day 3600: every town at 50%, populations within 0.5% of start,
 farms and collieries producing at scale 1.00, works and power stations idle at 1.00.
+
+## 2026-10-18 Milestone 2 first cut: graphical client
+
+Chose the renderer and built `crates/client` in one session: a software blitter on winit
+and softbuffer with a GRF loader for OpenGFX, an isometric view, a TT window toolkit, the
+build tools and time control. The first_routes scenario can now be built with the mouse
+and watched. Details in `docs/architecture.md`, controls in `docs/playing.md`.
+
+Lessons:
+
+- The GRF container v2 data section counts its size field without the type byte, and the
+  base set has no leading sprite-count pseudo sprite. OpenTTD's sprite numbers index the
+  data section directly, so `SPR_FLAT_GRASS_TILE = 3981` works as-is once decoding is right.
+- The sixteen GUI colour gradients are not a table in OpenTTD's source; they are read out of
+  the company recolour sprites (775 plus colour, bytes 0xC6 to 0xCD). Same for us.
+- OpenTTD draws window text without a shadow when it is black, with one otherwise. Getting
+  that wrong makes every window look bold and smudged.
+- Half the house sprites in the 1421 to 1570 range are construction stages. The complete
+  pairs come from `town_land.h`, fourth entry of each group of four.
+- The ground pass then a sorted object pass is enough for a flat map. Buildings stay
+  inside their tile's diamond, so later diagonals' ground never overdraws them.
+- Checking the client headlessly by rendering PNGs and looking at them was faster than any
+  amount of reasoning about sprite offsets.
+
+Economy unchanged; the ten-year first_routes numbers still match the milestone 1 table.

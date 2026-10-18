@@ -1,8 +1,9 @@
 # Freightline
 
 A Transport Tycoon style game with a real price-based economy. Rust end to end, GPL-2.0.
-Milestone 1 (headless economy, terminal client) is done. Read this file, then only the
-docs the task needs.
+Milestone 1 (headless economy, terminal client) is done. Milestone 2 (graphical client:
+software renderer, OpenGFX sprites, TT windows) has its first cut. Read this file, then
+only the docs the task needs.
 
 ## Read next
 
@@ -23,6 +24,9 @@ docs the task needs.
   commit.
 - `cargo test` must pass before a commit. Run `scenarios/first_routes.txt` after any
   economy change and sanity-check the ten-year numbers in `docs/log.md`.
+- The graphical client holds no game state of its own; it draws `World` every frame and
+  acts through `Command`. Check visual changes with `freightline-gui shot` and look at the
+  PNG; there is no display in most sessions. Sprite numbers are OpenTTD's.
 - Dovi wants design opinions, not just code. Recommend, then build.
 
 ## Handing over

@@ -3,15 +3,19 @@
 ## Workspace
 
 ```
-Cargo.toml            workspace: crates/sim, crates/cli
+Cargo.toml            workspace: crates/sim, crates/cli, crates/client
 crates/sim            freightline-sim, the simulation library. No I/O.
 crates/cli            freightline, the terminal client. Depends on sim.
+crates/client         freightline-gui, the graphical client. Depends on sim.
+assets/opengfx        OpenGFX base graphics (GPL-2.0) read by the graphical client
 scenarios/            command scripts for the CLI
 docs/                 these documents
 ```
 
 Dependencies are deliberately few: serde and serde_json, rand and rand_chacha (with the
-serde1 feature so the rng state is saved), clap and anyhow in the CLI only.
+serde1 feature so the rng state is saved), clap and anyhow in the clients, and in the
+graphical client only winit (window and input), softbuffer (puts a pixel buffer on the
+window) and png (screenshots).
 
 ## The contract
 
@@ -42,7 +46,7 @@ including the rng, and the tests check that a loaded world continues identically
 | `town` | `Town`: population, per-capita demand, a market per consumed good, daily `tick` |
 | `industry` | `IndustryKind` recipes, `Industry` with scale, input and output markets, strike days, daily `tick` |
 | `station` | `Station`: position, the towns and industries in catchment |
-| `vehicle` | `Order`, `OrderKind`, `VehicleState`, `Vehicle` with path, cargo, orders, waiting, profit |
+| `vehicle` | `Order`, `OrderKind`, `VehicleState`, `Vehicle` with path, cargo, orders, waiting, profit, and `trail`, the tiles it passed through in the last tick, for the renderer |
 | `company` | `Company`: cash, loan, interest, `LedgerEntry` by category, `totals_since` |
 | `command` | `Command` and `ExternalEvent` enums |
 | `world` | `World`: `apply`, `tick`, vehicle stepping and trading, `price_table`, `digest`, save/load, tests |
@@ -98,9 +102,43 @@ gets a test that would have failed without it.
 For balance work, the CLI's `sim` subcommand with `--csv` is the tool: daily prices,
 populations and cash for every market, plotted in anything.
 
-## The client crate
+## The terminal client
 
 `crates/cli/src/main.rs` is a `Session` holding a `World`, an optional CSV writer and a
 news cursor. `exec` parses one line into a `Command` or a report. `play` is the REPL,
-`sim` is batch. Scripts are the same lines, one per row, `#` for comments. A future
-graphical client replaces `exec` with a UI and keeps everything below it.
+`sim` is batch. Scripts are the same lines, one per row, `#` for comments.
+
+## The graphical client
+
+`crates/client` is a software renderer in the OpenTTD mould. Nothing in it is retained
+except window positions and the current tool; every frame is drawn from `World`.
+
+| module | holds |
+| --- | --- |
+| `grf` | GRF container v2 reader: data section, sprite section, LZ decompression, chunked transparency. Produces 8-bit `Sprite`s indexed by OpenTTD sprite number and the 257-byte recolour tables |
+| `palette_data` | the DOS palette and the animated colour cycles, generated from OpenTTD's `palettes.h` |
+| `palette` | palette to RGB, animation (water, fizzy drinks and so on at indices 227 to 254), the sixteen GUI colour gradients read from company recolour sprites 775 to 790, text colours |
+| `canvas` | `Canvas`: a `Vec<u32>` with a clip rect, fill, bevelled frames, sprite blit with optional recolour map and zoom, sprite font text |
+| `view` | the isometric map: tile to screen and back, ground pass, sorted object pass, vehicle interpolation along `trail`, labels, selection highlight, picking |
+| `ui` | immediate-mode widgets: window frame with caption and close box, buttons, lists with scroll. Widgets push `Hit`s (rect plus `Action`) that the next click consults |
+| `app` | `App`: world, view, windows, tool, speed, mouse and keyboard handling, the toolbar and status bar, every window's contents, the tests |
+| `main` | clap entry: run the window, `shot` to render a saved world to PNG, `sheet` to dump sprite ranges |
+
+Coordinates: tile `(x, y)` has its north corner at world pixel `((y - x) * 32, (x + y) * 16)`.
+Tile x grows toward the bottom left of the screen, y toward the bottom right, matching
+OpenTTD, so its sprites and road piece tables apply unchanged. The window is rendered at
+the physical size divided by an integer GUI scale (the monitor's scale factor by default,
+`--scale` to override) and upscaled nearest-neighbour, so pixel art stays crisp.
+
+Time: `App::advance(dt)` accumulates a fraction of a day; whole days call `World::tick`.
+The fraction positions vehicles along their trail. Speeds are paused, 1.5 s per day,
+0.25 s per day, and as fast as the frame allows capped at 24 ticks per frame.
+
+Input: a left click first looks for a window under the cursor and runs the topmost hit
+recorded by the last frame; otherwise the toolbar; otherwise the map, where the current
+tool decides. Right drag scrolls, the wheel zooms, and keys are listed in the help window.
+Everything a tool does ends in `World::apply`; errors become a toast near the cursor.
+
+Testing the client: `cargo test -p freightline-client` builds a route by simulated clicks
+and drags windows about. For anything visual, `freightline-gui shot --load save.json
+--out frame.png --open vehicles,station:0` renders a frame headlessly; look at the PNG.
