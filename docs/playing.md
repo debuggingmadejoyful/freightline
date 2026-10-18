@@ -22,16 +22,17 @@ Controls:
 | wheel, `+`, `-` | zoom in and out, three levels |
 | arrows | scroll |
 | space, `1`, `2`, `3` | pause, normal (1.5 s a day), fast, fastest |
-| `R` or the road button | road tool: click the start tile, then the end tile; the route and cost preview follow the cursor; keep clicking to chain; Esc to stop |
+| `R` or the road button | road tool: click the start tile, then the end tile; the route and cost preview follow the cursor; keep clicking to chain; Esc to stop. Between two stations the preview adds the best trade one truck could make between them at today's prices, per trip and per year |
+| `O` or the map button | price overlay: cycles coal, grain, goods, off. Every tile within a market's catchment is tinted by that market's price, blue for cheap through yellow at base price to red for dear, with the price on a label at each market. A legend sits above the status bar |
 | `B` or the dynamite button | bulldozer: click one corner, then the other; every road tile in the rectangle is removed at 20 each, station tiles and tiles under a truck excepted |
 | `S` or the station button | station tool: click a tile; the catchment outline and the name it will get follow the cursor |
 | `T` or Buy | buy a truck at the station you click; its window opens |
-| truck window | Load or Unload a good, then click the station; click an order to remove it; Sell shows the resale value and sells on click |
+| truck window | the yellow line says what the truck is doing and why, spelled out from the margin rule when it is waiting; the green or orange line is the estimate for each load and unload pair in its orders at today's prices. Load or Unload a good, then click the station; click an order to remove it; Sell shows the resale value and sells on click |
 | `V`, `F`, `P`, `H` | trucks, finances, prices, help |
 | Esc | cancel the tool, else close the top window |
 
 The toolbar has, left to right: pause, fast, fastest, finances, trucks, towns, industries,
-prices, road, bulldozer, station, buy truck, news, save, help. The status bar shows the date and
+prices, price overlay, road, bulldozer, station, buy truck, news, save, help. The status bar shows the date and
 speed, the last message or headline, and cash. News opens a newspaper at the bottom of the
 screen; click it to dismiss.
 
@@ -90,7 +91,11 @@ Coordinates are `x y` with the origin top left as the map prints them.
 3. `station` at each end, `road` between them, `truck` at the producer end, `orders`.
 4. `run 60`, then `vehicles` and `money`. A truck shows Waiting while it fills; that is
    normal. Waiting for a long time with nothing aboard means the spread at that moment is
-   under the 20% margin.
+   under the 20% margin; the graphical client's truck window says so in numbers.
+
+In the graphical client, press `O` for the price overlay first: a red patch is a dear
+market and a blue one a cheap one for that good, and a route runs from blue to red. Then
+pick the road tool and hover between two stations to see what one truck would make.
 
 ## Reading the numbers
 

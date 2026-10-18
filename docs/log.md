@@ -97,5 +97,38 @@ Decisions:
 
 Economy unchanged; the ten-year first_routes numbers match the milestone 1 table.
 
-Next session: milestone 3 step 2, the price overlay, then step 3 the route estimate.
-Both are client only. Stop and look after step 3 before the sim grows a price history.
+## 2026-10-18 Milestone 3 steps 2 and 3: price overlay and route estimate
+
+Client only, no sim rule changed. The sim gained two reads, `best_ask_market` and
+`best_bid_market`, which `best_bid` now uses.
+
+- Price overlay (`O`, or the map button): tiles within a market's catchment are blended
+  with a colour from the market's price relative to base, on a log scale from 0.25x
+  (blue) through 1x (yellow) to 4x (red); overlapping catchments show the dearer. Each
+  market gets a "buys N" or "sells N" label. A legend sits above the status bar.
+- Route estimate: `crates/client/src/estimate.rs` clones the best ask and bid markets at
+  two stations and pushes one truckload through `take` under the margin limit and `put`,
+  then subtracts the round trip's running cost. The road tool shows the best good in
+  either direction when both ends are stations; the truck window shows one line per load
+  and unload pair in its orders. When the limit stops the purchase the line says "no
+  margin today" with the three numbers instead of a per-trip figure.
+- Why waiting: the truck window spells out the margin rule: "Won't buy: grain asks 28.3,
+  Eastwick bids 35.1, needs under 28.1", or "Filling", "No road", "No orders".
+
+What the instruments showed on the ten-year first_routes world, before any balancing:
+
+- Both routes sit at the margin. Eastwick Farm asks 28.3 and Eastwick bids 35.1, limit
+  28.1; Fenley Colliery asks 32.3 and Eastwick Power bids 40.3, limit 32.2. The trucks
+  have eaten the spread to within a rounding error of the 20% rule and now wait most of
+  the time. The estimate at today's prices is negative for both.
+- The coal overlay makes the next move obvious: Ingleby Power Station, unserved, buys at
+  63 while the served Eastwick Power buys at 40. A new player could find that from the
+  map alone, which is milestone 3's exit criterion.
+- Ten-year profit per truck is still 88,000 to 109,000, so a route at the margin is a
+  route that has already paid. The routes window (step 5) should show that as capital
+  returned against capital tied up.
+
+Next session: look at the screenshots in `freightline-gui shot` with `--overlay` and
+`--road-between` on a fresh seed, decide whether the overlay should show the two sides
+separately (ask patches and bid patches rather than the dearer), then step 4, price
+history in the sim.

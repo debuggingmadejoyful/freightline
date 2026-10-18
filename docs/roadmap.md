@@ -44,7 +44,7 @@ Still to do before calling it closed:
   64x40 map at 1280x800 is fine today.
 - The vehicle shows Waiting for one tick after a full load (known from milestone 1).
 
-## Milestone 3: the economy on the map. In progress, step 1 done 2026-10-18
+## Milestone 3: the economy on the map. In progress, steps 1 to 3 done 2026-10-18
 
 The difference from Transport Tycoon has to be visible on the map and in the decisions,
 not in a table. Everything here is instruments and one actor; no new economic mechanism.
@@ -68,9 +68,9 @@ Build order, agreed 2026-10-18, cheapest and most visible first:
 1. Delete road and sell truck: sim commands, tests, CLI lines, a bulldozer tool.
    Done 2026-10-18. Resale value depreciates straight-line to zero over ten years;
    road clears at a quarter of its build cost. See `docs/economy.md`.
-2. Price overlay: client only, reads existing markets.
+2. Price overlay: client only, reads existing markets. Done 2026-10-18.
 3. Route estimate in the road tool and the truck window, plus the waiting explanation.
-   Stop here and look before the sim grows.
+   Done 2026-10-18. Stop here and look before the sim grows.
 4. Price history: the sim samples each market every few days, capped at ten years, so it
    survives save and load; charts in the windows and a graph window.
 5. Routes window: client only, groups trucks by identical order sets.

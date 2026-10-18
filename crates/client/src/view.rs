@@ -4,7 +4,10 @@ use freightline_sim::geom::Pos;
 use freightline_sim::goods::{COAL, GOODS, GRAIN};
 use freightline_sim::industry::IndustryKind;
 use freightline_sim::map::{Occupant, Terrain};
+use freightline_sim::station::CATCHMENT;
 use freightline_sim::World;
+
+pub const OVERLAY_ALPHA: u32 = 120;
 
 pub const TILE_W: i32 = 64;
 pub const TILE_H: i32 = 32;
@@ -156,11 +159,12 @@ impl View {
         }
     }
 
-    pub fn draw(&self, c: &mut Canvas, viewport: Rect, world: &World, frac: f64, highlight: &[Pos], highlight_bad: bool) {
+    pub fn draw(&self, c: &mut Canvas, viewport: Rect, world: &World, frac: f64, highlight: &[Pos], highlight_bad: bool, overlay: Option<usize>) {
         let old = c.set_clip(viewport);
         c.fill_rect(viewport, 0);
         let z = self.zoom;
         let map = &world.map;
+        let prices = overlay.map(|g| overlay_prices(world, g));
         let mut items: Vec<Item> = Vec::new();
         for y in 0..map.height {
             for x in 0..map.width {
@@ -185,6 +189,12 @@ impl View {
                     }
                 };
                 c.sprite_ex(ground, sx, sy, None, z);
+                if let (Some(prices), Some(g)) = (&prices, overlay) {
+                    if let Some(ratio) = prices[(y * map.width + x) as usize] {
+                        let _ = g;
+                        c.diamond_blend(sx, sy, z, price_colour(ratio), OVERLAY_ALPHA);
+                    }
+                }
                 let key = (x + y) * 2;
                 if let Some(s) = tile.station {
                     let f = station_facing(world, s) as usize;
@@ -250,8 +260,36 @@ impl View {
         }
         if z < 2 {
             self.draw_labels(c, viewport, world);
+            if let Some(g) = overlay {
+                self.draw_price_labels(c, viewport, world, g);
+            }
         }
         c.restore_clip(old);
+    }
+
+    fn draw_price_labels(&self, c: &mut Canvas, viewport: Rect, world: &World, g: usize) {
+        let good = &world.goods[g];
+        let mut labels: Vec<(Pos, i32, String, f64)> = Vec::new();
+        for t in &world.towns {
+            if let Some(m) = &t.markets[g] {
+                labels.push((t.pos, 0, format!("buys {:.0}", m.price(good)), m.price(good) / good.base_price));
+            }
+        }
+        for i in &world.industries {
+            if let Some(m) = &i.markets[g] {
+                let verb = if i.sells(g) { "sells" } else { "buys" };
+                labels.push((i.pos, -(36 >> self.zoom) - 12, format!("{verb} {:.0}", m.price(good)), m.price(good) / good.base_price));
+            }
+        }
+        for (pos, dy, text, ratio) in labels {
+            let (wx, wy) = tile_origin(pos);
+            let (sx, sy) = self.to_screen(wx, wy + TILE_H / 2, viewport);
+            let w = c.text_width(&text);
+            let r = Rect::new(sx - w / 2 - 2, sy + dy, w + 4, 12);
+            c.fill_rect_rgb(r, 0x101010);
+            c.fill_rect_rgb(r.shrink(1), price_colour(ratio));
+            c.text_no_shadow(r.x + 2, r.y + 1, &text, TextColour::Black);
+        }
     }
 
     fn draw_labels(&self, c: &mut Canvas, viewport: Rect, world: &World) {
@@ -276,6 +314,38 @@ impl View {
             c.text_no_shadow(r.x + 3, r.y + 1, &s.name, TextColour::White);
         }
     }
+}
+
+pub fn overlay_prices(world: &World, g: usize) -> Vec<Option<f64>> {
+    let map = &world.map;
+    let mut out = vec![None; (map.width * map.height) as usize];
+    let good = &world.goods[g];
+    let places = world
+        .towns
+        .iter()
+        .filter_map(|t| t.markets[g].as_ref().map(|m| (t.pos, m)))
+        .chain(world.industries.iter().filter_map(|i| i.markets[g].as_ref().map(|m| (i.pos, m))));
+    for (pos, m) in places {
+        let ratio = m.price(good) / good.base_price;
+        for dy in -CATCHMENT..=CATCHMENT {
+            for dx in -CATCHMENT..=CATCHMENT {
+                let p = Pos::new(pos.x + dx, pos.y + dy);
+                if !map.in_bounds(p) {
+                    continue;
+                }
+                let slot = &mut out[(p.y * map.width + p.x) as usize];
+                *slot = Some(slot.map_or(ratio, |r: f64| r.max(ratio)));
+            }
+        }
+    }
+    out
+}
+
+pub fn price_colour(ratio: f64) -> u32 {
+    let t = (ratio.max(0.01).ln() / 4f64.ln()).clamp(-1.0, 1.0);
+    let (a, b, f) = if t < 0.0 { ((20u32, 80u32, 255u32), (250u32, 230u32, 60u32), t + 1.0) } else { ((250, 230, 60), (255, 30, 30), t) };
+    let mix = |x: u32, y: u32| ((x as f64 + (y as f64 - x as f64) * f).round() as u32).min(255);
+    (mix(a.0, b.0) << 16) | (mix(a.1, b.1) << 8) | mix(a.2, b.2)
 }
 
 pub fn vehicle_position(v: &freightline_sim::vehicle::Vehicle, frac: f64) -> (f64, f64, u8) {

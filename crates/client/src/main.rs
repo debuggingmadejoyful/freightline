@@ -1,5 +1,6 @@
 mod app;
 mod canvas;
+mod estimate;
 mod grf;
 mod palette;
 mod palette_data;
@@ -78,6 +79,10 @@ enum Cmd {
         open: String,
         #[arg(long)]
         mouse: Option<String>,
+        #[arg(long)]
+        overlay: Option<String>,
+        #[arg(long)]
+        road_between: Option<String>,
     },
 }
 
@@ -289,7 +294,7 @@ fn main() -> Result<()> {
             png_out::write(&out, c.width as u32, c.height as u32, &c.pix)?;
             Ok(())
         }
-        Some(Cmd::Shot { load, out, width, height, zoom, town, frac, open, mouse }) => {
+        Some(Cmd::Shot { load, out, width, height, zoom, town, frac, open, mouse, overlay, road_between }) => {
             let set = load_sprites()?;
             let pal = Palette::new(&set);
             let world = World::from_json(&std::fs::read_to_string(&load)?).map_err(anyhow::Error::msg)?;
@@ -300,12 +305,28 @@ fn main() -> Result<()> {
                 app.view.centre_on(app.world.towns[t].pos, vp);
             }
             app.frac = frac;
+            if let Some(name) = overlay {
+                app.overlay = freightline_sim::goods::lookup(&app.world.goods, &name);
+            }
             for k in parse_open(&open) {
                 app.open(k);
             }
             if let Some(m) = mouse {
                 let (x, y) = m.split_once(',').unwrap_or(("0", "0"));
                 app.mouse_move(x.parse().unwrap_or(0), y.parse().unwrap_or(0));
+            }
+            if let Some(spec) = road_between {
+                let (a, b) = spec.split_once(',').unwrap_or(("0", "1"));
+                let a: usize = a.parse().unwrap_or(0);
+                let b: usize = b.parse().unwrap_or(1);
+                let from = app.world.stations[a].pos;
+                let to = app.world.stations[b].pos;
+                let vp = app.viewport();
+                app.view.centre_on(to, vp);
+                app.tool = app::Tool::Road { start: Some(from) };
+                let (wx, wy) = view::tile_origin(to);
+                let (sx, sy) = app.view.to_screen(wx, wy + 16, app.viewport());
+                app.mouse_move(sx, sy);
             }
             let mut c = Canvas::new(width, height, &set, &pal);
             app.render(&mut c);

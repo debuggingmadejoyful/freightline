@@ -4,6 +4,7 @@ use crate::geom::Pos;
 use crate::goods::{Good, GoodId};
 use crate::industry::{Industry, IndustryId};
 use crate::map::{Map, ROAD_CLEAR_COST, ROAD_COST};
+use crate::market::Market;
 use crate::station::{Station, StationId, BUILD_COST, CATCHMENT};
 use crate::town::{Town, TownId};
 use crate::vehicle::{Order, OrderKind, Vehicle, VehicleId, VehicleState, TRUCK_COST};
@@ -375,7 +376,7 @@ impl World {
         }
     }
 
-    pub fn best_bid(&self, station: StationId, good: GoodId) -> Option<f64> {
+    pub fn best_bid_market(&self, station: StationId, good: GoodId) -> Option<&Market> {
         let s = &self.stations[station];
         let towns = s.towns.iter().filter_map(|&t| self.towns[t].markets[good].as_ref());
         let industries = s
@@ -383,7 +384,24 @@ impl World {
             .iter()
             .filter(|&&i| self.industries[i].buys(good))
             .filter_map(|&i| self.industries[i].markets[good].as_ref());
-        towns.chain(industries).map(|m| m.price(&self.goods[good])).fold(None, |acc, p| Some(acc.map_or(p, |a: f64| a.max(p))))
+        towns.chain(industries).max_by(|a, b| a.price(&self.goods[good]).total_cmp(&b.price(&self.goods[good])))
+    }
+
+    pub fn best_ask_market(&self, station: StationId, good: GoodId) -> Option<&Market> {
+        let s = &self.stations[station];
+        s.industries
+            .iter()
+            .filter(|&&i| self.industries[i].sells(good))
+            .filter_map(|&i| self.industries[i].markets[good].as_ref())
+            .min_by(|a, b| a.price(&self.goods[good]).total_cmp(&b.price(&self.goods[good])))
+    }
+
+    pub fn best_bid(&self, station: StationId, good: GoodId) -> Option<f64> {
+        self.best_bid_market(station, good).map(|m| m.price(&self.goods[good]))
+    }
+
+    pub fn best_ask(&self, station: StationId, good: GoodId) -> Option<f64> {
+        self.best_ask_market(station, good).map(|m| m.price(&self.goods[good]))
     }
 
     fn execute_order(&mut self, vid: VehicleId, order: Order) -> bool {

@@ -120,9 +120,10 @@ except window positions and the current tool; every frame is drawn from `World`.
 | `palette_data` | the DOS palette and the animated colour cycles, generated from OpenTTD's `palettes.h` |
 | `palette` | palette to RGB, animation (water, fizzy drinks and so on at indices 227 to 254), the sixteen GUI colour gradients read from company recolour sprites 775 to 790, text colours |
 | `canvas` | `Canvas`: a `Vec<u32>` with a clip rect, fill, bevelled frames, sprite blit with optional recolour map and zoom, sprite font text |
-| `view` | the isometric map: tile to screen and back, ground pass, sorted object pass, vehicle interpolation along `trail`, labels, selection highlight, picking |
+| `view` | the isometric map: tile to screen and back, ground pass with the optional price overlay (`overlay_prices`, `price_colour`), sorted object pass, vehicle interpolation along `trail`, labels and price labels, selection highlight, picking |
+| `estimate` | route estimate: `estimate` clones the best ask and bid markets at two stations and runs one truckload through `take` and `put`, less running cost for the round trip, giving per trip and per year at today's prices; `best_between` tries every good both ways; `describe` formats it |
 | `ui` | immediate-mode widgets: window frame with caption and close box, buttons, lists with scroll. Widgets push `Hit`s (rect plus `Action`) that the next click consults |
-| `app` | `App`: world, view, windows, tool, speed, mouse and keyboard handling, the toolbar and status bar, every window's contents, the tests |
+| `app` | `App`: world, view, windows, tool, overlay, speed, mouse and keyboard handling, the toolbar, status bar and overlay legend, every window's contents, `why_waiting`, the tests |
 | `main` | clap entry: run the window, `shot` to render a saved world to PNG, `sheet` to dump sprite ranges |
 
 Coordinates: tile `(x, y)` has its north corner at world pixel `((y - x) * 32, (x + y) * 16)`.
@@ -140,6 +141,9 @@ recorded by the last frame; otherwise the toolbar; otherwise the map, where the 
 tool decides. Right drag scrolls, the wheel zooms, and keys are listed in the help window.
 Everything a tool does ends in `World::apply`; errors become a toast near the cursor.
 
-Testing the client: `cargo test -p freightline-client` builds a route by simulated clicks
-and drags windows about. For anything visual, `freightline-gui shot --load save.json
---out frame.png --open vehicles,station:0` renders a frame headlessly; look at the PNG.
+Testing the client: `cargo test -p freightline-client` builds and unwinds a route by
+simulated clicks, checks the estimates and overlay, and drags windows about. For anything
+visual, `freightline-gui shot --load save.json --out frame.png --open vehicles,station:0`
+renders a frame headlessly; `--overlay grain` turns the price overlay on and
+`--road-between 2,3` puts the road tool between two stations so its hint shows. Look at
+the PNG.

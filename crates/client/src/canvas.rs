@@ -80,6 +80,33 @@ impl<'a> Canvas<'a> {
         }
     }
 
+    pub fn fill_rect_rgb(&mut self, r: Rect, c: u32) {
+        let r = r.intersect(self.clip);
+        for y in r.y..r.bottom() {
+            let row = (y * self.width) as usize;
+            self.pix[row + r.x as usize..row + r.right() as usize].fill(c);
+        }
+    }
+
+    pub fn blend_rect(&mut self, r: Rect, c: u32, alpha: u32) {
+        let r = r.intersect(self.clip);
+        for y in r.y..r.bottom() {
+            let row = (y * self.width) as usize;
+            for p in &mut self.pix[row + r.x as usize..row + r.right() as usize] {
+                *p = blend(*p, c, alpha);
+            }
+        }
+    }
+
+    pub fn diamond_blend(&mut self, x: i32, y: i32, zoom: u8, c: u32, alpha: u32) {
+        let h = 32 >> zoom;
+        for row in 0..h {
+            let half = if row < h / 2 { row + 1 } else { h - row };
+            let w = half * 4;
+            self.blend_rect(Rect::new(x - w / 2, y + row, w, 1), c, alpha);
+        }
+    }
+
     pub fn darken_rect(&mut self, r: Rect) {
         let r = r.intersect(self.clip);
         for y in r.y..r.bottom() {
@@ -224,6 +251,15 @@ impl<'a> Canvas<'a> {
         self.text(r.x, r.y, text, colour);
         self.restore_clip(old);
     }
+}
+
+pub fn blend(under: u32, over: u32, alpha: u32) -> u32 {
+    let mix = |shift: u32| {
+        let u = (under >> shift) & 0xFF;
+        let o = (over >> shift) & 0xFF;
+        (u * (255 - alpha) + o * alpha) / 255
+    };
+    (mix(16) << 16) | (mix(8) << 8) | mix(0)
 }
 
 pub fn glyph(c: char, base: usize) -> usize {

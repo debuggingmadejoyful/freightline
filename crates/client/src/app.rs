@@ -1,14 +1,15 @@
 use crate::canvas::{Canvas, Rect, FONT_HEIGHT};
+use crate::estimate::{best_between, describe, estimate};
 use crate::palette::{Colour, TextColour};
 use crate::ui::{money, Action, Hit, Ui, BUTTON_H, CAPTION_H, PAD, ROW_H};
-use crate::view::{Pick, View, COMPANY_COLOUR};
+use crate::view::{price_colour, Pick, View, COMPANY_COLOUR, OVERLAY_ALPHA};
 use freightline_sim::command::Command;
 use freightline_sim::company::LedgerCategory;
 use freightline_sim::geom::Pos;
 use freightline_sim::map::{ROAD_CLEAR_COST, ROAD_COST};
 use freightline_sim::station::{BUILD_COST, CATCHMENT};
-use freightline_sim::vehicle::{Order, OrderKind, VehicleState, TRUCK_COST};
-use freightline_sim::world::{Side, DAYS_PER_YEAR};
+use freightline_sim::vehicle::{Order, OrderKind, VehicleState, MAX_WAIT_DAYS, TRUCK_CAPACITY, TRUCK_COST, TRUCK_RUNNING, TRUCK_SPEED};
+use freightline_sim::world::{Side, DAYS_PER_YEAR, MIN_MARGIN};
 use freightline_sim::World;
 
 const TOOLBAR_H: i32 = 22;
@@ -25,6 +26,7 @@ const SPR_MESSAGES: usize = 680;
 const SPR_QUERY: usize = 723;
 const SPR_SAVE: usize = 724;
 const SPR_DYNAMITE: usize = 703;
+const SPR_SMALLMAP: usize = 708;
 const NORMAL_DAY_SECS: f64 = 1.5;
 const FAST_DAY_SECS: f64 = 0.25;
 const MAX_TICKS_PER_FRAME: u32 = 24;
@@ -84,6 +86,7 @@ pub struct App {
     pub wins: Vec<Win>,
     next_id: u32,
     pub tool: Tool,
+    pub overlay: Option<usize>,
     pub speed: Speed,
     pub frac: f64,
     pub clock: f64,
@@ -112,6 +115,7 @@ enum Custom {
     OrdersClear(usize),
     Save,
     Sell(usize),
+    CycleOverlay,
 }
 
 impl App {
@@ -122,6 +126,7 @@ impl App {
             wins: Vec::new(),
             next_id: 1,
             tool: Tool::None,
+            overlay: None,
             speed: Speed::Paused,
             frac: 0.0,
             clock: 0.0,
@@ -318,6 +323,7 @@ impl App {
             "-" => self.view.zoom_at(1, self.size.0 / 2, self.size.1 / 2, self.viewport()),
             "r" => self.tool = Tool::Road { start: None },
             "b" => self.tool = Tool::Bulldoze { start: None },
+            "o" => self.cycle_overlay(),
             "s" => self.tool = Tool::Station,
             "t" => self.tool = Tool::BuyTruck,
             "v" => self.open(WinKind::Vehicles),
@@ -376,6 +382,7 @@ impl App {
             Custom::OrdersClear(v) => {
                 self.apply(Command::SetOrders { vehicle: v, orders: Vec::new() });
             }
+            Custom::CycleOverlay => self.cycle_overlay(),
             Custom::Sell(v) => {
                 if self.apply(Command::SellTruck { vehicle: v }).is_some() {
                     self.wins.retain(|w| w.kind != WinKind::Vehicle(v));
@@ -389,6 +396,14 @@ impl App {
                 }
             }
         }
+    }
+
+    fn cycle_overlay(&mut self) {
+        self.overlay = match self.overlay {
+            None => Some(0),
+            Some(g) if g + 1 < self.world.goods.len() => Some(g + 1),
+            Some(_) => None,
+        };
     }
 
     fn buy_truck(&mut self, station: usize) {
@@ -497,7 +512,16 @@ impl App {
                         let new = path.iter().filter(|p| !self.world.map.tile(**p).road).count();
                         let cost = new as f64 * ROAD_COST;
                         let ok = self.world.company.can_afford(cost);
-                        let hint = format!("{} tiles, {}", path.len(), money(cost));
+                        let mut hint = format!("{} tiles, {}", path.len(), money(cost));
+                        if let (Some(a), Some(b)) = (self.world.map.tile(s).station, self.world.map.tile(h).station) {
+                            if a != b {
+                                hint.push('\n');
+                                match best_between(&self.world, a, b, path.len() - 1, TRUCK_CAPACITY, TRUCK_SPEED, TRUCK_RUNNING) {
+                                    Some(e) => hint.push_str(&format!("one truck, today's prices: {}", describe(&self.world, &e, true))),
+                                    None => hint.push_str("nothing to trade between these stations"),
+                                }
+                            }
+                        }
                         (path, !ok, Some(hint))
                     }
                     None => (vec![s, h], true, Some("no route".into())),
@@ -534,7 +558,7 @@ impl App {
     pub fn render(&mut self, c: &mut Canvas) {
         let vp = self.viewport();
         let (tiles, bad, hint) = self.highlight();
-        self.view.draw(c, vp, &self.world, self.frac, &tiles, bad);
+        self.view.draw(c, vp, &self.world, self.frac, &tiles, bad, self.overlay);
         let mut ui = Ui { c, hits: Vec::new(), mouse: self.mouse, win: 0 };
         for i in 0..self.wins.len() {
             ui.win = self.wins[i].id;
@@ -545,10 +569,18 @@ impl App {
         self.draw_toolbar(&mut ui);
         self.draw_status(&mut ui);
         if let Some(h) = hint {
-            let w = ui.c.text_width(&h);
-            let r = Rect::new(self.mouse.0 + 12, self.mouse.1 + 16, w + 6, FONT_HEIGHT + 4);
+            let lines: Vec<&str> = h.lines().collect();
+            let w = lines.iter().map(|l| ui.c.text_width(l)).max().unwrap_or(0);
+            let h_px = lines.len() as i32 * FONT_HEIGHT + 4;
+            let x = (self.mouse.0 + 12).min(self.size.0 - w - 8);
+            let r = Rect::new(x, self.mouse.1 + 16, w + 6, h_px);
             ui.c.frame(r, Colour::Grey, false, false, false);
-            ui.c.text(r.x + 3, r.y + 2, &h, TextColour::Black);
+            for (i, l) in lines.iter().enumerate() {
+                ui.c.text(r.x + 3, r.y + 2 + i as i32 * FONT_HEIGHT, l, TextColour::Black);
+            }
+        }
+        if let Some(g) = self.overlay {
+            self.draw_legend(&mut ui, g);
         }
         if let Some(t) = &self.toast {
             let w = ui.c.text_width(&t.text);
@@ -561,7 +593,7 @@ impl App {
 
     fn draw_toolbar(&self, ui: &mut Ui) {
         let colour = Colour::Grey;
-        let items: [(usize, Custom, bool); 12] = [
+        let items: [(usize, Custom, bool); 13] = [
             (SPR_PAUSE, Custom::Speed(if self.speed == Speed::Paused { Speed::Normal } else { Speed::Paused }), self.speed == Speed::Paused),
             (0, Custom::Speed(Speed::Fast), self.speed == Speed::Fast),
             (1, Custom::Speed(Speed::Fastest), self.speed == Speed::Fastest),
@@ -570,6 +602,7 @@ impl App {
             (SPR_TOWN, Custom::Open(WinKind::Towns), false),
             (SPR_INDUSTRY, Custom::Open(WinKind::Industries), false),
             (SPR_GRAPHS, Custom::Open(WinKind::Prices), false),
+            (SPR_SMALLMAP, Custom::CycleOverlay, self.overlay.is_some()),
             (SPR_BUILDROAD, Custom::Tool(Tool::Road { start: None }), matches!(self.tool, Tool::Road { .. })),
             (SPR_DYNAMITE, Custom::Tool(Tool::Bulldoze { start: None }), matches!(self.tool, Tool::Bulldoze { .. })),
             (SPR_TRUCKBAY, Custom::Tool(Tool::Station), self.tool == Tool::Station),
@@ -627,6 +660,27 @@ impl App {
         }
     }
 
+    fn draw_legend(&self, ui: &mut Ui, g: usize) {
+        let good = &self.world.goods[g];
+        let title = format!("{} prices", good.name);
+        let bar_w = 120;
+        let r = Rect::new(2, self.size.1 - STATUS_H - 30, bar_w + 100, 28);
+        ui.panel(r, Colour::Grey);
+        ui.c.text(r.x + 4, r.y + 3, &title, TextColour::Black);
+        ui.c.text_right(r.right() - 4, r.y + 3, "O: next good", TextColour::Grey);
+        let bar = Rect::new(r.x + 34, r.y + 15, bar_w, 9);
+        for i in 0..bar_w {
+            let ratio = 4f64.powf(i as f64 / (bar_w - 1) as f64 * 2.0 - 1.0);
+            ui.c.fill_rect_rgb(Rect::new(bar.x + i, bar.y, 1, bar.h), price_colour(ratio));
+        }
+        ui.c.text_right(bar.x - 3, bar.y, "cheap", TextColour::Black);
+        ui.c.text(bar.right() + 3, bar.y, "dear", TextColour::Black);
+        let base = format!("{:.0}", good.base_price);
+        let bw = ui.c.text_width(&base);
+        ui.c.blend_rect(Rect::new(bar.x + bar_w / 2 - bw / 2 - 1, bar.y - 1, bw + 2, bar.h + 2), 0xFFFFFF, OVERLAY_ALPHA);
+        ui.c.text_no_shadow(bar.x + bar_w / 2 - bw / 2, bar.y, &base, TextColour::Black);
+    }
+
     fn draw_status(&self, ui: &mut Ui) {
         let r = Rect::new(0, self.size.1 - STATUS_H, self.size.0, STATUS_H);
         ui.panel(r, Colour::Grey);
@@ -676,6 +730,7 @@ fn encode(c: &Custom) -> (u32, i32, i32) {
         Custom::OrdersClear(v) => (10, *v as i32, 0),
         Custom::Save => (11, 0, 0),
         Custom::Sell(v) => (12, *v as i32, 0),
+        Custom::CycleOverlay => (13, 0, 0),
     }
 }
 
@@ -705,6 +760,7 @@ fn decode(code: u32, a: i32, b: i32) -> Option<Custom> {
         10 => Custom::OrdersClear(a as usize),
         11 => Custom::Save,
         12 => Custom::Sell(a as usize),
+        13 => Custom::CycleOverlay,
         _ => return None,
     })
 }
@@ -765,7 +821,7 @@ fn window_size(kind: WinKind, world: &World) -> (i32, i32) {
     let rows = |n: usize, max: usize| (n.clamp(1, max) as i32) * ROW_H + 2;
     match kind {
         WinKind::Vehicles => (330, CAPTION_H + rows(world.live_vehicles().count(), 14) + 2 * PAD),
-        WinKind::Vehicle(_) => (300, CAPTION_H + 4 * ROW_H + rows(6, 6) + 3 * BUTTON_H + 5 * PAD),
+        WinKind::Vehicle(_) => (380, CAPTION_H + 7 * ROW_H + rows(6, 6) + 3 * BUTTON_H + 5 * PAD),
         WinKind::Station(_) => (320, CAPTION_H + 2 * ROW_H + rows(8, 8) + BUTTON_H + 4 * PAD),
         WinKind::Industry(_) => (300, CAPTION_H + 3 * ROW_H + rows(3, 3) + BUTTON_H + 4 * PAD),
         WinKind::Town(_) => (280, CAPTION_H + 3 * ROW_H + rows(2, 2) + BUTTON_H + 4 * PAD),
@@ -819,8 +875,24 @@ fn draw_window(ui: &mut Ui, win: &Win, world: &World, tool: Tool) -> i32 {
                 ui.label(x + 170, y, &format!("waited {} days", v.wait_days));
             }
             y += ROW_H;
+            ui.c.text_clipped(Rect::new(x, y, inner.w - 2 * PAD, ROW_H), &why_waiting(world, v), TextColour::Yellow);
+            y += ROW_H;
             ui.label(x, y, &format!("Profit: {}  Running: {}/day", money(v.profit), money(v.running_cost)));
             y += ROW_H;
+            let estimates = order_estimates(world, v);
+            for k in 0..2 {
+                match estimates.get(k) {
+                    Some(e) => {
+                        let colour = if e.per_trip >= 0.0 { TextColour::Green } else { TextColour::Orange };
+                        ui.c.text_clipped(Rect::new(x, y, inner.w - 2 * PAD, ROW_H), &describe(world, e, false), colour);
+                    }
+                    None if k == 0 => {
+                        ui.label_colour(x, y, "No load and unload pair to estimate", TextColour::Grey);
+                    }
+                    None => {}
+                }
+                y += ROW_H;
+            }
             ui.label(x, y, "Orders (click one to remove):");
             y += ROW_H;
             let list = Rect::new(x, y, inner.w - 2 * PAD, 6 * ROW_H + 2);
@@ -1086,6 +1158,46 @@ fn draw_window(ui: &mut Ui, win: &Win, world: &World, tool: Tool) -> i32 {
     max_scroll
 }
 
+fn order_estimates(world: &World, v: &freightline_sim::vehicle::Vehicle) -> Vec<crate::estimate::Estimate> {
+    let mut out = Vec::new();
+    for (i, o) in v.orders.iter().enumerate() {
+        let OrderKind::Load(g) = o.kind else { continue };
+        let n = v.orders.len();
+        let Some(to) = (1..n).map(|k| v.orders[(i + k) % n]).find(|u| u.kind == OrderKind::Unload(g)).map(|u| u.station) else { continue };
+        let a = world.stations[o.station].pos;
+        let b = world.stations[to].pos;
+        let leg = world.map.road_route(a, b).map_or(a.manhattan(b) as usize, |p| p.len() - 1);
+        if let Some(e) = estimate(world, o.station, to, g, leg, v.capacity, v.speed, v.running_cost) {
+            out.push(e);
+        }
+    }
+    out
+}
+
+fn why_waiting(world: &World, v: &freightline_sim::vehicle::Vehicle) -> String {
+    match (v.state, v.current_order()) {
+        (VehicleState::Waiting, Some(Order { station, kind: OrderKind::Load(g) })) => {
+            let good = &world.goods[g].name;
+            let Some(ask) = world.best_ask(station, g) else { return format!("Nothing here sells {good}") };
+            let next = v.next_unload_of(g);
+            let Some(bid) = next.and_then(|s| world.best_bid(s, g)) else {
+                return format!("No unload stop buys {good}, so it buys at any price ({ask:.1})");
+            };
+            let limit = bid * (1.0 - MIN_MARGIN);
+            let there = &world.stations[next.unwrap()].name;
+            if ask >= limit {
+                format!("Won't buy: {good} asks {ask:.1}, {there} bids {bid:.1}, needs under {limit:.1}")
+            } else {
+                format!("Filling: {good} asks {ask:.1}, under the {limit:.1} limit; leaves full or on day {MAX_WAIT_DAYS}")
+            }
+        }
+        (VehicleState::NoRoute, Some(o)) => format!("No road from here to {}", world.stations[o.station].name),
+        (VehicleState::Idle, None) => "No orders".to_string(),
+        (VehicleState::Travelling, Some(o)) => format!("On the road to {}", world.stations[o.station].name),
+        _ => String::new(),
+    }
+}
+
 fn state_text(s: VehicleState) -> &'static str {
     match s {
         VehicleState::Idle => "Idle",
@@ -1272,6 +1384,64 @@ mod tests {
         app.key("v");
         app.render(&mut c);
         assert!(app.hits.iter().all(|h| h.action != custom_action(Custom::Open(WinKind::Vehicle(0)))), "sold truck not listed");
+    }
+
+    #[test]
+    fn estimates_and_overlay_read_the_markets() {
+        let set = sprites();
+        let pal = Palette::new(&set);
+        let mut app = App::new(generate(5, 64, 48, 6), (1280, 800));
+        let mut c = Canvas::new(1280, 800, &set, &pal);
+        let (farm_pos, town_pos) = {
+            let w = &app.world;
+            let farms = w.industries.iter().filter(|i| i.kind == IndustryKind::Farm);
+            farms.flat_map(|f| w.towns.iter().map(move |t| (f.pos, t.pos))).min_by_key(|(f, t)| f.manhattan(*t)).unwrap()
+        };
+        let s_farm = app.world.map.nearest_buildable(farm_pos, 2).unwrap();
+        let s_town = app.world.map.nearest_buildable(town_pos, 2).unwrap();
+        app.world.apply(Command::BuildStation { pos: s_farm, name: "Farm".into() }).unwrap();
+        app.world.apply(Command::BuildStation { pos: s_town, name: "Town".into() }).unwrap();
+        app.world.run(60);
+        let leg = app.world.map.plan_road(s_farm, s_town).unwrap().len() - 1;
+        let best = best_between(&app.world, 0, 1, leg, TRUCK_CAPACITY, TRUCK_SPEED, TRUCK_RUNNING).expect("something to trade");
+        assert_eq!((best.good, best.from, best.to), (freightline_sim::goods::GRAIN, 0, 1));
+        assert!(best.per_trip > 0.0 && best.per_year > best.per_trip, "{best:?}");
+        assert!(describe(&app.world, &best, true).contains("/yr"));
+
+        app.tool = Tool::Road { start: Some(s_farm) };
+        let vp = app.viewport();
+        app.view.centre_on(s_town, vp);
+        let (x, y) = screen_of(&app, s_town);
+        app.mouse_move(x, y);
+        let (_, _, hint) = app.highlight();
+        assert!(hint.unwrap().contains("grain Farm > Town"), "road tool shows the estimate");
+
+        app.world.apply(Command::BuildRoad { from: s_farm, to: s_town }).unwrap();
+        app.world.apply(Command::BuyTruck { station: 0 }).unwrap();
+        let grain = freightline_sim::goods::GRAIN;
+        app.world
+            .apply(Command::SetOrders {
+                vehicle: 0,
+                orders: vec![Order { station: 0, kind: OrderKind::Load(grain) }, Order { station: 1, kind: OrderKind::Unload(grain) }],
+            })
+            .unwrap();
+        app.world.vehicles[0].capacity = 1000.0;
+        app.world.tick();
+        let v = &app.world.vehicles[0];
+        assert_eq!(v.state, VehicleState::Waiting);
+        let why = why_waiting(&app.world, v);
+        assert!(why.starts_with("Filling") || why.starts_with("Won't buy"), "{why}");
+        assert_eq!(order_estimates(&app.world, v).len(), 1);
+
+        assert_eq!(app.overlay, None);
+        app.key("o");
+        assert_eq!(app.overlay, Some(0));
+        app.open(WinKind::Vehicle(0));
+        app.render(&mut c);
+        for _ in 0..app.world.goods.len() {
+            app.key("o");
+        }
+        assert_eq!(app.overlay, None);
     }
 
     #[test]
