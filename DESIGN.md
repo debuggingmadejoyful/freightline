@@ -1,0 +1,90 @@
+# Design
+
+## Principles
+
+The simulation is a library with no I/O. It advances one day per tick, is fully
+deterministic for a given seed and command sequence, and serialises to JSON. The
+terminal client, the future graphical client and any AI event generator all talk to it
+through `Command`. Nothing in the simulation knows which of them is driving.
+
+The economy is the only mechanism that pays the player. There are no fixed cargo rates.
+
+## Markets
+
+Every town and industry holds a `Market` per good it trades. A market has an inventory
+`I` and a target `T`. Its price is
+
+    p = base * exp(k * (1 - I/T))     clamped to [0.2 base, 4 base]
+
+so a market at its target pays the base price, an empty one pays about `e^k` times that,
+and a glutted one pays little. `k` (elasticity) is 1.2 for coal and grain, 1.0 for goods.
+A trade is executed in ten chunks, each repriced, so a large delivery moves the price
+against the seller within the trade itself.
+
+Each day a market also leaks `1/60` of the gap between inventory and target. This stands
+in for informal local supply and demand that the player does not see. Without any
+transport, a town is supplied at about half its demand and its price sits near `3.3x`
+base; a producer with no customers settles at three times its target stock and sells at
+the floor. Those are the two ends of the spread the player lives in.
+
+## Industries
+
+An industry has a recipe (inputs per day, outputs per day) and a scale. Each day it
+consumes inputs and produces outputs if it has the inputs and room for the outputs.
+Targets are 30 days of production at the current scale.
+
+- If output storage is full, scale shrinks by 0.1% that day (floor 0.2).
+- If it produced, its outputs are below half target and its inputs above half target,
+  scale grows by 0.2% that day (cap 5.0).
+
+So industries grow where the player keeps them drained and supplied. Growth compounds to
+roughly double in a year of perfect service.
+
+## Towns
+
+A town consumes per-capita amounts of grain and goods daily, drawing from its markets.
+The fraction of demand actually met, averaged over goods, is the supply ratio. Population
+changes daily by `0.02% * (ratio - 0.5)`, so a half-supplied town is static and a fully
+supplied one grows about 3.6% a year.
+
+## Stations and vehicles
+
+A station serves every town and industry within a Chebyshev radius of 4 tiles. A load
+order buys from any producer the station serves; an unload order sells to the
+best-paying consumer it serves.
+
+A vehicle will not buy stock it cannot sell at a margin. When loading, it looks ahead to
+its next unload order for that good, takes the best bid there, and only buys while the
+ask is below `bid * (1 - 0.2)`. It then waits at the station, buying a little more each
+day, until it is full or has waited ten days with something aboard. This is the
+player-side half of the arbitrage: fewer, fuller trips let the producer's stock rebuild
+and the consumer's run down, which is what widens the spread. An over-served route shows
+up as trucks waiting rather than as a mystery loss.
+
+Vehicles pay a daily running cost whether moving or waiting. As in Transport Tycoon the
+running cost is small next to the purchase price: a truck costs 6,000 and about 1,100 a
+year to run. Movement is `speed` tiles
+per day along an A* route over road tiles, executed and repriced on arrival.
+
+## Company
+
+Starts with a 150,000 loan at 6% and the same in cash. Interest is charged monthly. Every
+cash movement is a ledger entry with a category, so a year's accounts can be read back
+at any time.
+
+## Calendar
+
+360-day years of twelve 30-day months, starting 1950. Good enough until seasons matter.
+
+## External events
+
+`ExternalEvent` is the hook for the non-deterministic layer. Today it supports a strike
+at an industry, a demand shock on a good, and a plain headline. `World::digest()` is the
+summary an LLM would be given to choose one. The simulation validates and applies events
+exactly as it does player commands, so a generated event can never put the world in a
+state the rules do not allow.
+
+## Not yet
+
+Rail, signals, competitors, land value, a macro layer, terrain height, seasons,
+vehicle models and ageing, town buildings and roads of their own, a graphical client.

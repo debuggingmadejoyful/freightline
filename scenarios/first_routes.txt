@@ -1,0 +1,18 @@
+# Seed 1. Grain from Eastwick Farm into Eastwick, coal from Fenley Colliery to Eastwick Power Station.
+station 38 32 Eastwick Farm
+station 36 29 Eastwick
+road 38 32 36 29
+truck S0
+orders V0 load:S0:grain unload:S1:grain
+station 58 33 Fenley Colliery
+station 42 25 Eastwick Power
+road 58 33 42 25
+truck S2
+truck S2
+orders V1 load:S2:coal unload:S3:coal
+orders V2 load:S2:coal unload:S3:coal
+run 360
+money
+vehicles
+stations
+industries
