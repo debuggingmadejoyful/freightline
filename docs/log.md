@@ -61,3 +61,12 @@ Lessons:
   amount of reasoning about sprite offsets.
 
 Economy unchanged; the ten-year first_routes numbers still match the milestone 1 table.
+
+## 2026-10-18 Regroup: what is this beyond a TT rewrite
+
+Dovi asked the question after seeing the first client screenshots, which look like TT
+because they are TT's sprites and TT's loop. Agreed: the difference lives in the sim and
+is invisible in the UI. Decided to want both halves equally, to alternate milestones
+between them, and to put instruments before rail. Two rules added to `docs/vision.md`,
+roadmap rewritten through milestone 8 including nuclear and space. Next session starts
+milestone 3, the economy on the map.

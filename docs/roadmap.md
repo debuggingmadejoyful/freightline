@@ -45,25 +45,60 @@ Still to do before calling it closed:
   64x40 map at 1280x800 is fine today.
 - The vehicle shows Waiting for one tick after a full load (known from milestone 1).
 
-## Milestone 3: rail. Later
+## Milestone 3: the economy on the map. Next
 
-Track pieces, junctions, signals (block signals first), depots, trains with multiple
-wagons, a rail pathfinder that respects signals and reservations. This is the hardest
-engineering in the project and is deliberately after the economy is proven.
+The difference from Transport Tycoon has to be visible on the map and in the decisions,
+not in a table. Everything here is instruments and one actor; no new economic mechanism.
 
-## Milestone 4: the wider economy. Later
+- Price overlay: a toggle per good that tints every tile in a market's catchment by its
+  current price, cheap to dear. The map itself shows where the routes are.
+- Price history: a small chart per market in the town, industry and station windows, and
+  a graph window for any set of markets. Sixty days to ten years.
+- Route estimate: with the road tool active between two stations, show spread minus
+  running cost per trip and per year before a tile is laid. The same estimate in the
+  truck window for its current orders.
+- Routes as a first-class view: a routes window grouping trucks by order set, with margin,
+  utilisation, capital tied up and days in transit. "Why is this truck waiting" spelled out
+  in the truck window from the margin rule.
+- One competitor company running the same arbitrage on a simple strategy, so the player
+  feels a spread being eaten. Competitor stations and trucks drawn in its colour.
+- Sim commands for delete road and sell truck, so a route can be unwound.
 
-- Land value from accessibility, town growth toward stations, town-built roads and
-  buildings.
-- Macro layer: central bank rate, inflation, a business cycle, fuel prices feeding
-  running costs. Loan rate floats.
-- Industry lifecycle: opening, closing, new industries appearing where inputs are cheap.
-- Vehicle models over time, ageing, breakdowns, autorenew.
-- Seasons and weather.
+Exit criterion: a new player can find a profitable route from the map alone, build it,
+and see the competitor shrink its margin within a year.
 
-## Milestone 5: other actors. Later
+## Milestone 4: rail, paired with capacity. Later
 
-- Competitor companies running the same arbitrage logic with simple strategies.
+Track pieces, junctions, block signals, depots, trains with wagons, a rail pathfinder that
+respects signals and reservations. The hardest engineering in the project. It earns its
+place economically: a train moves a spread that trucks cannot, and collapses it faster,
+so capacity becomes the decision. Ships in the same milestone only if they fall out of
+the link abstraction for free.
+
+## Milestone 5: capital and the macro layer. Later
+
+Central bank rate, inflation, a business cycle, fuel prices feeding running costs. The
+loan floats. Land value from accessibility, town growth toward stations, town-built roads
+and buildings. Industry lifecycle: opening, closing, new industries where inputs are cheap.
+Money becomes a decision rather than a score.
+
+## Milestone 6: the timeline. Later
+
+Technology as S-curves per vehicle class, 1950 onward with no end date. Vehicle models,
+ageing, breakdowns, autorenew. Electrification. The nuclear chain: uranium, enrichment,
+power stations that pay very differently from coal. Seasons and weather.
+
+## Milestone 7: space. Later
+
+Launch sites as stations, an orbital vehicle class with huge capital cost and launch
+windows as seasonality, satellites as goods made in works and delivered to orbit. Then the
+solar system as a new map type: nodes months apart, cargo in transit priced at arrival.
+The economy needs no new machinery for this; it is new data and new links. This is the
+expansion, and the reason the economy must never learn what a tile is.
+
+## Milestone 8: other actors. Later
+
+- Competitor companies with real strategies, building rail.
 - LLM event generator: digest in, validated `ExternalEvent` out, newspaper presentation.
   Needs a prompt, a schema, rate limiting, and a replayable event log.
 
@@ -72,9 +107,12 @@ engineering in the project and is deliberately after the economy is proven.
 1. Project name. Freightline is a working title.
 2. Industry footprints. The sim has one tile per industry and town; the renderer draws one
    building and decorative houses on free tiles. Multi-tile footprints would change `gen`
-   and the first_routes coordinates. Decide with milestone 4's industry lifecycle.
+   and the first_routes coordinates. Decide with milestone 5's industry lifecycle.
 3. Sub-day ticks for rail. Interpolation is enough for trucks; block signals may need the
-   sim to move vehicles in finer steps. Decide at the start of milestone 3.
+   sim to move vehicles in finer steps. Decide at the start of milestone 4.
+4. The link abstraction. Vehicles move along road tiles today. Rail is the second kind of
+   link and an orbital transfer the third. Decide at the start of milestone 4 whether
+   `Vehicle` gets a `Link` trait or rail gets its own path type and we generalise at space.
 
 ## Decision log
 
@@ -97,3 +135,13 @@ engineering in the project and is deliberately after the economy is proven.
   economy still settles daily.
 - 2026-10-18 OpenGFX base GRF is committed under `assets/opengfx` with its licence. The
   extra GRF is a NewGRF with its own numbering and is not used.
+- 2026-10-18 Both halves, equally. Dovi wants TT's tile-level engineering and the trading
+  game equally. They run at different cadences: building is the minute loop, the economy
+  the month loop that TT left empty. Milestones alternate between them and each
+  engineering feature is paired with the economic decision it creates. The route is the
+  object on the seam and gets a first-class view.
+- 2026-10-18 Instruments before rail. Rail was milestone 3; it is now 4. Until the economy
+  is visible on the map the game reads as a TT rewrite, and rail would make it a better one.
+- 2026-10-18 The timeline runs to space. Nuclear, satellites, orbital delivery and a solar
+  system map are on the roadmap. The economy is scale-free, so these are data and new
+  link types, which is why the sim's economy stays ignorant of geometry.

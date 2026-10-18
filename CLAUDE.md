@@ -2,8 +2,8 @@
 
 A Transport Tycoon style game with a real price-based economy. Rust end to end, GPL-2.0.
 Milestone 1 (headless economy, terminal client) is done. Milestone 2 (graphical client:
-software renderer, OpenGFX sprites, TT windows) has its first cut. Read this file, then
-only the docs the task needs.
+software renderer, OpenGFX sprites, TT windows) has its first cut. Milestone 3 is next:
+the economy on the map. Read this file, then only the docs the task needs.
 
 ## Read next
 
@@ -28,6 +28,9 @@ only the docs the task needs.
   acts through `Command`. Check visual changes with `freightline-gui shot` and look at the
   PNG; there is no display in most sessions. Sprite numbers are OpenTTD's.
 - Dovi wants design opinions, not just code. Recommend, then build.
+- Two tests for every feature, from `docs/vision.md`: engineering must change an economic
+  decision; economics must have an engineering answer. The economy never learns what a
+  tile is.
 
 ## Handing over
 

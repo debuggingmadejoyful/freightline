@@ -56,6 +56,32 @@ validates and applies it like any other command. The player reads it in the news
 Because the sim never trusts the generator, a bad generation can never corrupt the world,
 and the same seed with the same event log replays exactly.
 
+## Two rules that keep both halves honest
+
+Freightline is two loops at two cadences: building, which is tactile and minute to minute,
+and the economy, which is read over months. Transport Tycoon had the first and left the
+second empty. We want both, equally, so every feature passes two tests:
+
+- Every engineering feature must change an economic decision. Signals are capacity,
+  capacity is how much spread you can move before it collapses. If a piece of engineering
+  changes no price and no margin, it is decoration.
+- Every economic feature must have an engineering answer. A glut is answered by a new
+  route, a scarce input by a feeder line, a recession by selling trucks. If the player
+  cannot build their way out of an economic situation, it is a cutscene.
+
+The route is the object on the seam: an engineered shape with a profit and loss. It gets
+a first-class view.
+
+## Where the timeline goes
+
+The game starts in 1950 and does not end. Technology arrives as S-curves per vehicle
+class. The later decades bring electrification, the nuclear chain, satellites as goods
+and launch sites as stations, and eventually the solar system as a new map: nodes months
+apart, cargo in transit priced at arrival, launch windows as seasons. None of that needs
+new economic machinery. A market does not know whether it sits in a town or on Mars.
+That is why the simulation's economy must never learn what a tile is: vehicles move along
+links with a travel time and a cost, of which road tiles are the first kind.
+
 ## Non-goals
 
 - A modern city-builder UI. If a screen would look at home in Cities: Skylines it is wrong.
