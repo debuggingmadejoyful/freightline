@@ -42,14 +42,14 @@ including the rng, and the tests check that a loaded world continues identically
 | `geom` | `Pos`, manhattan and chebyshev distance, four neighbours |
 | `map` | `Map` of `Tile`s (terrain, road, station, occupant), A* `route` with a passability closure, `plan_road`, `road_route`, `rect_tiles`, `nearest_buildable` |
 | `goods` | `Good` (name, base price, elasticity), the default three, `lookup` by name |
-| `market` | `Market` (inventory, target, leak): `price`, chunked `take` and `put`, daily `settle` |
+| `market` | `Market` (inventory, target, leak, `history`): `price`, chunked `take` and `put`, daily `settle`, `sample` every six days |
 | `town` | `Town`: population, per-capita demand, a market per consumed good, daily `tick` |
 | `industry` | `IndustryKind` recipes, `Industry` with scale, input and output markets, strike days, daily `tick` |
 | `station` | `Station`: position, the towns and industries in catchment |
 | `vehicle` | `Order`, `OrderKind`, `VehicleState`, `Vehicle` with path, cargo, orders, waiting, profit, purchase price and day for `value`, the `sold` tombstone, and `trail`, the tiles it passed through in the last tick, for the renderer |
 | `company` | `Company`: cash, loan, interest, `LedgerEntry` by category, `totals_since` |
 | `command` | `Command` and `ExternalEvent` enums |
-| `world` | `World`: `apply`, `tick`, vehicle stepping and trading, `price_table`, `digest`, save/load, tests |
+| `world` | `World`: `apply`, `tick`, vehicle stepping and trading, `Place` (a town or industry) with `market`, `place_name` and `place_sells`, best ask and bid markets per station, `price_table`, `digest`, save/load, tests |
 | `gen` | `generate(seed, width, height, n_towns)`: lakes, towns, one farm per town then heavy industries |
 | `names` | town name list |
 | `report` | plain-text tables and the ASCII map, CSV header and row for time series |
@@ -64,6 +64,7 @@ industry will work the same way.
 1. `day += 1`.
 2. Each town consumes, updates targets, leaks, adjusts population.
 3. Each industry updates targets, serves a strike or produces, leaks, adjusts scale.
+   Every sixth day each market then samples its price into its history.
 4. Each live vehicle in id order: if it has no orders it idles. If its path is empty it either
    trades at the station it is on, or computes a road route to its target station. Then
    it moves `speed` tiles along the path. On arrival it executes the order. A load order
@@ -122,8 +123,8 @@ except window positions and the current tool; every frame is drawn from `World`.
 | `canvas` | `Canvas`: a `Vec<u32>` with a clip rect, fill, bevelled frames, sprite blit with optional recolour map and zoom, sprite font text |
 | `view` | the isometric map: tile to screen and back, ground pass with the optional price overlay (`overlay_prices`, `price_colour`), sorted object pass, vehicle interpolation along `trail`, labels and price labels, selection highlight, picking |
 | `estimate` | route estimate: `estimate` clones the best ask and bid markets at two stations and runs one truckload through `take` and `put`, less running cost for the round trip, giving per trip and per year at today's prices; `best_between` tries every good both ways; `describe` formats it |
-| `ui` | immediate-mode widgets: window frame with caption and close box, buttons, lists with scroll. Widgets push `Hit`s (rect plus `Action`) that the next click consults |
-| `app` | `App`: world, view, windows, tool, overlay, speed, mouse and keyboard handling, the toolbar, status bar and overlay legend, every window's contents, `why_waiting`, the tests |
+| `ui` | immediate-mode widgets: window frame with caption and close box, buttons, lists with scroll, `chart` (price lines over a dotted base price, auto-scaled, the last N samples). Widgets push `Hit`s (rect plus `Action`) that the next click consults |
+| `app` | `App`: world, view, windows, tool, overlay, chart range and the graphed market set, speed, mouse and keyboard handling, the toolbar, status bar and overlay legend, every window's contents, `why_waiting`, the tests |
 | `main` | clap entry: run the window, `shot` to render a saved world to PNG, `sheet` to dump sprite ranges |
 
 Coordinates: tile `(x, y)` has its north corner at world pixel `((y - x) * 32, (x + y) * 16)`.
@@ -145,5 +146,5 @@ Testing the client: `cargo test -p freightline-client` builds and unwinds a rout
 simulated clicks, checks the estimates and overlay, and drags windows about. For anything
 visual, `freightline-gui shot --load save.json --out frame.png --open vehicles,station:0`
 renders a frame headlessly; `--overlay grain` turns the price overlay on and
-`--road-between 2,3` puts the road tool between two stations so its hint shows. Look at
-the PNG.
+`--road-between 2,3` puts the road tool between two stations so its hint shows, and
+`--graph T4:grain,I6:coal --open graph` fills the price graph. Look at the PNG.

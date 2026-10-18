@@ -83,6 +83,8 @@ enum Cmd {
         overlay: Option<String>,
         #[arg(long)]
         road_between: Option<String>,
+        #[arg(long)]
+        graph: Option<String>,
     },
 }
 
@@ -119,6 +121,7 @@ fn parse_open(spec: &str) -> Vec<WinKind> {
                 "news" => WinKind::News,
                 "paper" => WinKind::Paper(n),
                 "help" => WinKind::Help,
+                "graph" => WinKind::Graph,
                 _ => return None,
             })
         })
@@ -294,7 +297,7 @@ fn main() -> Result<()> {
             png_out::write(&out, c.width as u32, c.height as u32, &c.pix)?;
             Ok(())
         }
-        Some(Cmd::Shot { load, out, width, height, zoom, town, frac, open, mouse, overlay, road_between }) => {
+        Some(Cmd::Shot { load, out, width, height, zoom, town, frac, open, mouse, overlay, road_between, graph }) => {
             let set = load_sprites()?;
             let pal = Palette::new(&set);
             let world = World::from_json(&std::fs::read_to_string(&load)?).map_err(anyhow::Error::msg)?;
@@ -307,6 +310,16 @@ fn main() -> Result<()> {
             app.frac = frac;
             if let Some(name) = overlay {
                 app.overlay = freightline_sim::goods::lookup(&app.world.goods, &name);
+            }
+            if let Some(spec) = graph {
+                for item in spec.split(',') {
+                    let (place, good) = item.split_once(':').unwrap_or((item, "grain"));
+                    let id: usize = place[1..].parse().unwrap_or(0);
+                    let place = if place.starts_with('I') { freightline_sim::world::Place::Industry(id) } else { freightline_sim::world::Place::Town(id) };
+                    if let Some(g) = freightline_sim::goods::lookup(&app.world.goods, good) {
+                        app.graph.push((place, g));
+                    }
+                }
             }
             for k in parse_open(&open) {
                 app.open(k);

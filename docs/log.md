@@ -128,7 +128,25 @@ What the instruments showed on the ten-year first_routes world, before any balan
   route that has already paid. The routes window (step 5) should show that as capital
   returned against capital tied up.
 
-Next session: look at the screenshots in `freightline-gui shot` with `--overlay` and
-`--road-between` on a fresh seed, decide whether the overlay should show the two sides
-separately (ask patches and bid patches rather than the dearer), then step 4, price
-history in the sim.
+## 2026-10-18 Milestone 3 step 4: price history
+
+Dovi played the client, then asked for step 4. Each `Market` now carries `history`, a
+price sample every six days with the newest 600 kept, so a save holds ten years. The
+first sim state added in milestone 3; it is a record the economy never reads, and the
+determinism and save/load tests still pass. The client got a `chart` widget (lines over
+a dotted base price, auto-scaled to the data and the base, last N samples right-aligned
+so time reads the same at every range), a chart per market in the town and industry
+windows, a chart per good in the station window with one line per served market, a
+global `60d / 1y / 10y` range, and a Price graph window (`G`) that holds any set of
+markets, fed by clicking price rows or market names anywhere.
+
+Seen on the ten-year first_routes world: the graph of the four route markets is four
+lines hugging each other, bids a hair above asks, the whole decade of spread-eating in
+one picture. Unserved markets are flat lines, which is the baseline the vision promised.
+
+Open question carried over: whether the overlay should show ask and bid patches
+separately rather than the dearer where catchments overlap.
+
+Next session: step 5, the routes window (client only, groups trucks by identical order
+set, shows margin, utilisation, capital tied up and days in transit), then step 6, the
+competitor, which is the milestone's only new actor.

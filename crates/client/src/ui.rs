@@ -123,6 +123,59 @@ impl<'c, 'a> Ui<'c, 'a> {
     }
 }
 
+pub const CHART_H: i32 = 56;
+pub const SERIES_COLOURS: [u32; 8] = [0xFFD040, 0x40C0FF, 0xFF6060, 0x60E060, 0xFF90FF, 0xFFA040, 0x80FFFF, 0xC0C0C0];
+
+pub struct Series<'s> {
+    pub data: &'s [f32],
+    pub colour: u32,
+}
+
+impl<'c, 'a> Ui<'c, 'a> {
+    pub fn chart(&mut self, r: Rect, colour: Colour, series: &[Series], base: f64, samples: usize) {
+        self.inset(r, colour);
+        let inner = r.shrink(1);
+        self.c.fill_rect_rgb(inner, 0x1C2028);
+        let samples = samples.max(2);
+        let mut lo = base;
+        let mut hi = base;
+        for s in series {
+            let n = s.data.len().min(samples);
+            for &v in &s.data[s.data.len() - n..] {
+                lo = lo.min(v as f64);
+                hi = hi.max(v as f64);
+            }
+        }
+        let pad = ((hi - lo) * 0.08).max(base * 0.05);
+        lo -= pad;
+        hi += pad;
+        let plot = Rect::new(inner.x + 26, inner.y + 2, inner.w - 28, inner.h - 4);
+        let y_of = |v: f64| plot.bottom() - 1 - (((v - lo) / (hi - lo)) * (plot.h - 1) as f64).round() as i32;
+        let x_of = |i: usize| plot.x + (i as i32 * (plot.w - 1)) / (samples as i32 - 1);
+        let by = y_of(base);
+        let mut x = plot.x;
+        while x < plot.right() {
+            self.c.fill_rect_rgb(Rect::new(x, by, 2, 1), 0x606870);
+            x += 4;
+        }
+        for s in series {
+            let n = s.data.len().min(samples);
+            let data = &s.data[s.data.len() - n..];
+            let offset = samples - n;
+            let mut prev: Option<(i32, i32)> = None;
+            for (i, &v) in data.iter().enumerate() {
+                let p = (x_of(offset + i), y_of(v as f64));
+                if let Some(q) = prev {
+                    self.c.line(q.0, q.1, p.0, p.1, s.colour);
+                }
+                prev = Some(p);
+            }
+        }
+        self.c.small_text(inner.x + 2, plot.y - 1, &format!("{:.0}", hi), TextColour::White);
+        self.c.small_text(inner.x + 2, plot.bottom() - 8, &format!("{:.0}", lo), TextColour::White);
+    }
+}
+
 pub fn money(v: f64) -> String {
     let neg = v < 0.0;
     let n = v.abs().round() as i64;

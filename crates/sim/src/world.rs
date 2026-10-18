@@ -4,7 +4,7 @@ use crate::geom::Pos;
 use crate::goods::{Good, GoodId};
 use crate::industry::{Industry, IndustryId};
 use crate::map::{Map, ROAD_CLEAR_COST, ROAD_COST};
-use crate::market::Market;
+use crate::market::{Market, SAMPLE_DAYS};
 use crate::station::{Station, StationId, BUILD_COST, CATCHMENT};
 use crate::town::{Town, TownId};
 use crate::vehicle::{Order, OrderKind, Vehicle, VehicleId, VehicleState, TRUCK_COST};
@@ -28,8 +28,15 @@ pub enum Side {
     Buys,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum Place {
+    Town(TownId),
+    Industry(IndustryId),
+}
+
 #[derive(Clone, Debug)]
 pub struct PriceRow {
+    pub place_id: Place,
     pub place: String,
     pub good: GoodId,
     pub side: Side,
@@ -291,6 +298,22 @@ impl World {
         for i in &mut self.industries {
             i.tick();
         }
+        if self.day % SAMPLE_DAYS == 0 {
+            for t in &mut self.towns {
+                for (g, m) in t.markets.iter_mut().enumerate() {
+                    if let Some(m) = m {
+                        m.sample(&self.goods[g]);
+                    }
+                }
+            }
+            for i in &mut self.industries {
+                for (g, m) in i.markets.iter_mut().enumerate() {
+                    if let Some(m) = m {
+                        m.sample(&self.goods[g]);
+                    }
+                }
+            }
+        }
         for vid in 0..self.vehicles.len() {
             if !self.vehicles[vid].sold {
                 self.step_vehicle(vid);
@@ -479,12 +502,34 @@ impl World {
         }
     }
 
+    pub fn market(&self, place: Place, good: GoodId) -> Option<&Market> {
+        match place {
+            Place::Town(t) => self.towns.get(t).and_then(|t| t.markets[good].as_ref()),
+            Place::Industry(i) => self.industries.get(i).and_then(|i| i.markets[good].as_ref()),
+        }
+    }
+
+    pub fn place_name(&self, place: Place) -> &str {
+        match place {
+            Place::Town(t) => &self.towns[t].name,
+            Place::Industry(i) => &self.industries[i].name,
+        }
+    }
+
+    pub fn place_sells(&self, place: Place, good: GoodId) -> bool {
+        match place {
+            Place::Town(_) => false,
+            Place::Industry(i) => self.industries[i].sells(good),
+        }
+    }
+
     pub fn price_table(&self) -> Vec<PriceRow> {
         let mut rows = Vec::new();
         for (tid, t) in self.towns.iter().enumerate() {
             for (g, m) in t.markets.iter().enumerate() {
                 if let Some(m) = m {
                     rows.push(PriceRow {
+                        place_id: Place::Town(tid),
                         place: format!("T{tid} {}", t.name),
                         good: g,
                         side: Side::Buys,
@@ -500,6 +545,7 @@ impl World {
                 if let Some(m) = m {
                     let side = if i.sells(g) { Side::Sells } else { Side::Buys };
                     rows.push(PriceRow {
+                        place_id: Place::Industry(iid),
                         place: format!("I{iid} {}", i.name),
                         good: g,
                         side,
@@ -641,6 +687,30 @@ mod tests {
         assert!(sold > 0.0, "nothing sold");
         assert!(sold > bought * 1.2, "sold {sold} bought {bought}");
         assert!(w.vehicles[0].profit > 0.0, "truck lost money: {}", w.vehicles[0].profit);
+    }
+
+    #[test]
+    fn markets_keep_a_ten_year_price_history() {
+        use crate::market::HISTORY_SAMPLES;
+        let mut w = generate(5, 48, 32, 5);
+        w.run(DAYS_PER_YEAR);
+        let town = &w.towns[0];
+        let m = town.markets[GRAIN].as_ref().unwrap();
+        assert_eq!(m.history.len(), (DAYS_PER_YEAR / SAMPLE_DAYS) as usize);
+        assert!((m.history.last().copied().unwrap() as f64 - m.price(&w.goods[GRAIN])).abs() < 1e-3);
+        assert!(w.market(Place::Town(0), GRAIN).is_some());
+        assert_eq!(w.place_name(Place::Town(0)), town.name);
+        let reloaded = World::from_json(&w.to_json()).unwrap();
+        assert_eq!(reloaded.towns[0].markets[GRAIN].as_ref().unwrap().history, m.history);
+        w.run(10 * DAYS_PER_YEAR);
+        for t in &w.towns {
+            for m in t.markets.iter().flatten() {
+                assert_eq!(m.history.len(), HISTORY_SAMPLES);
+            }
+        }
+        let first = w.towns[0].markets[GRAIN].as_ref().unwrap().history[0] as f64;
+        let bid = w.towns[0].markets[GRAIN].as_ref().unwrap().price(&w.goods[GRAIN]);
+        assert!((first - bid).abs() < 1.0, "an unserved town's price is flat over the decade: {first} vs {bid}");
     }
 
     #[test]

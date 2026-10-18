@@ -107,6 +107,29 @@ impl<'a> Canvas<'a> {
         }
     }
 
+    pub fn line(&mut self, x0: i32, y0: i32, x1: i32, y1: i32, c: u32) {
+        let (dx, dy) = ((x1 - x0).abs(), -(y1 - y0).abs());
+        let (sx, sy) = (if x0 < x1 { 1 } else { -1 }, if y0 < y1 { 1 } else { -1 });
+        let (mut x, mut y, mut err) = (x0, y0, dx + dy);
+        loop {
+            if self.clip.contains(x, y) {
+                self.pix[(y * self.width + x) as usize] = c;
+            }
+            if x == x1 && y == y1 {
+                break;
+            }
+            let e2 = 2 * err;
+            if e2 >= dy {
+                err += dy;
+                x += sx;
+            }
+            if e2 <= dx {
+                err += dx;
+                y += sy;
+            }
+        }
+    }
+
     pub fn darken_rect(&mut self, r: Rect) {
         let r = r.intersect(self.clip);
         for y in r.y..r.bottom() {

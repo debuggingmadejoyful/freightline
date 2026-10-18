@@ -28,7 +28,9 @@ Controls:
 | `S` or the station button | station tool: click a tile; the catchment outline and the name it will get follow the cursor |
 | `T` or Buy | buy a truck at the station you click; its window opens |
 | truck window | the yellow line says what the truck is doing and why, spelled out from the margin rule when it is waiting; the green or orange line is the estimate for each load and unload pair in its orders at today's prices. Load or Unload a good, then click the station; click an order to remove it; Sell shows the resale value and sells on click |
-| `V`, `F`, `P`, `H` | trucks, finances, prices, help |
+| `V`, `F`, `P`, `G`, `H` | trucks, finances, prices, price graph, help |
+| town, industry and station windows | a price chart per market under the figures, the station's with one line per market it serves for each good, so the spread is the gap between the lines. `60d`, `1y`, `10y` set the range for every chart. The dotted line is the base price |
+| price graph | any set of markets on one chart: click a row in the prices window, the graph button in a town or industry window, or a market name in a station window; click a listed market to remove it |
 | Esc | cancel the tool, else close the top window |
 
 The toolbar has, left to right: pause, fast, fastest, finances, trucks, towns, industries,

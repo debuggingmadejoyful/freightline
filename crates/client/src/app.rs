@@ -1,7 +1,7 @@
 use crate::canvas::{Canvas, Rect, FONT_HEIGHT};
 use crate::estimate::{best_between, describe, estimate};
 use crate::palette::{Colour, TextColour};
-use crate::ui::{money, Action, Hit, Ui, BUTTON_H, CAPTION_H, PAD, ROW_H};
+use crate::ui::{money, Action, Hit, Series, Ui, BUTTON_H, CAPTION_H, CHART_H, PAD, ROW_H, SERIES_COLOURS};
 use crate::view::{price_colour, Pick, View, COMPANY_COLOUR, OVERLAY_ALPHA};
 use freightline_sim::command::Command;
 use freightline_sim::company::LedgerCategory;
@@ -9,7 +9,8 @@ use freightline_sim::geom::Pos;
 use freightline_sim::map::{ROAD_CLEAR_COST, ROAD_COST};
 use freightline_sim::station::{BUILD_COST, CATCHMENT};
 use freightline_sim::vehicle::{Order, OrderKind, VehicleState, MAX_WAIT_DAYS, TRUCK_CAPACITY, TRUCK_COST, TRUCK_RUNNING, TRUCK_SPEED};
-use freightline_sim::world::{Side, DAYS_PER_YEAR, MIN_MARGIN};
+use freightline_sim::market::SAMPLE_DAYS;
+use freightline_sim::world::{Place, Side, DAYS_PER_YEAR, MIN_MARGIN};
 use freightline_sim::World;
 
 const TOOLBAR_H: i32 = 22;
@@ -40,6 +41,32 @@ pub enum Speed {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChartRange {
+    Days60,
+    Year,
+    Decade,
+}
+
+impl ChartRange {
+    pub fn samples(self) -> usize {
+        let days = match self {
+            ChartRange::Days60 => 60,
+            ChartRange::Year => DAYS_PER_YEAR,
+            ChartRange::Decade => 10 * DAYS_PER_YEAR,
+        };
+        (days / SAMPLE_DAYS) as usize
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            ChartRange::Days60 => "60d",
+            ChartRange::Year => "1y",
+            ChartRange::Decade => "10y",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tool {
     None,
     Road { start: Option<Pos> },
@@ -64,6 +91,7 @@ pub enum WinKind {
     News,
     Paper(usize),
     Help,
+    Graph,
 }
 
 pub struct Win {
@@ -87,6 +115,8 @@ pub struct App {
     next_id: u32,
     pub tool: Tool,
     pub overlay: Option<usize>,
+    pub chart_range: ChartRange,
+    pub graph: Vec<(Place, usize)>,
     pub speed: Speed,
     pub frac: f64,
     pub clock: f64,
@@ -116,6 +146,9 @@ enum Custom {
     Save,
     Sell(usize),
     CycleOverlay,
+    SetRange(ChartRange),
+    ToggleGraph(Place, usize),
+    ClearGraph,
 }
 
 impl App {
@@ -127,6 +160,8 @@ impl App {
             next_id: 1,
             tool: Tool::None,
             overlay: None,
+            chart_range: ChartRange::Year,
+            graph: Vec::new(),
             speed: Speed::Paused,
             frac: 0.0,
             clock: 0.0,
@@ -324,6 +359,7 @@ impl App {
             "r" => self.tool = Tool::Road { start: None },
             "b" => self.tool = Tool::Bulldoze { start: None },
             "o" => self.cycle_overlay(),
+            "g" => self.open(WinKind::Graph),
             "s" => self.tool = Tool::Station,
             "t" => self.tool = Tool::BuyTruck,
             "v" => self.open(WinKind::Vehicles),
@@ -383,6 +419,17 @@ impl App {
                 self.apply(Command::SetOrders { vehicle: v, orders: Vec::new() });
             }
             Custom::CycleOverlay => self.cycle_overlay(),
+            Custom::SetRange(r) => self.chart_range = r,
+            Custom::ClearGraph => self.graph.clear(),
+            Custom::ToggleGraph(place, good) => {
+                match self.graph.iter().position(|&k| k == (place, good)) {
+                    Some(i) => {
+                        self.graph.remove(i);
+                    }
+                    None => self.graph.push((place, good)),
+                }
+                self.open(WinKind::Graph);
+            }
             Custom::Sell(v) => {
                 if self.apply(Command::SellTruck { vehicle: v }).is_some() {
                     self.wins.retain(|w| w.kind != WinKind::Vehicle(v));
@@ -562,7 +609,7 @@ impl App {
         let mut ui = Ui { c, hits: Vec::new(), mouse: self.mouse, win: 0 };
         for i in 0..self.wins.len() {
             ui.win = self.wins[i].id;
-            let max_scroll = draw_window(&mut ui, &self.wins[i], &self.world, self.tool);
+            let max_scroll = draw_window(&mut ui, &self.wins[i], &self.world, self.tool, self.chart_range, &self.graph);
             self.wins[i].scroll = self.wins[i].scroll.clamp(0, max_scroll.max(0));
         }
         ui.win = 0;
@@ -731,6 +778,11 @@ fn encode(c: &Custom) -> (u32, i32, i32) {
         Custom::Save => (11, 0, 0),
         Custom::Sell(v) => (12, *v as i32, 0),
         Custom::CycleOverlay => (13, 0, 0),
+        Custom::SetRange(ChartRange::Days60) => (14, 0, 0),
+        Custom::SetRange(ChartRange::Year) => (14, 1, 0),
+        Custom::SetRange(ChartRange::Decade) => (14, 2, 0),
+        Custom::ToggleGraph(place, good) => (15, place_code(*place), *good as i32),
+        Custom::ClearGraph => (16, 0, 0),
     }
 }
 
@@ -761,8 +813,30 @@ fn decode(code: u32, a: i32, b: i32) -> Option<Custom> {
         11 => Custom::Save,
         12 => Custom::Sell(a as usize),
         13 => Custom::CycleOverlay,
+        14 => Custom::SetRange(match a {
+            0 => ChartRange::Days60,
+            1 => ChartRange::Year,
+            _ => ChartRange::Decade,
+        }),
+        15 => Custom::ToggleGraph(place_from_code(a), b as usize),
+        16 => Custom::ClearGraph,
         _ => return None,
     })
+}
+
+fn place_code(p: Place) -> i32 {
+    match p {
+        Place::Town(t) => t as i32,
+        Place::Industry(i) => 1000 + i as i32,
+    }
+}
+
+fn place_from_code(c: i32) -> Place {
+    if c >= 1000 {
+        Place::Industry((c - 1000) as usize)
+    } else {
+        Place::Town(c as usize)
+    }
 }
 
 fn order_code(k: OrderKind) -> i32 {
@@ -795,6 +869,7 @@ fn kind_code(k: WinKind) -> (i32, i32) {
         WinKind::News => (10, 0),
         WinKind::Paper(i) => (11, i as i32),
         WinKind::Help => (12, 0),
+        WinKind::Graph => (13, 0),
     }
 }
 
@@ -813,6 +888,7 @@ fn kind_from_code(a: i32, b: i32) -> Option<WinKind> {
         10 => WinKind::News,
         11 => WinKind::Paper(b as usize),
         12 => WinKind::Help,
+        13 => WinKind::Graph,
         _ => return None,
     })
 }
@@ -822,9 +898,18 @@ fn window_size(kind: WinKind, world: &World) -> (i32, i32) {
     match kind {
         WinKind::Vehicles => (330, CAPTION_H + rows(world.live_vehicles().count(), 14) + 2 * PAD),
         WinKind::Vehicle(_) => (380, CAPTION_H + 7 * ROW_H + rows(6, 6) + 3 * BUTTON_H + 5 * PAD),
-        WinKind::Station(_) => (320, CAPTION_H + 2 * ROW_H + rows(8, 8) + BUTTON_H + 4 * PAD),
-        WinKind::Industry(_) => (300, CAPTION_H + 3 * ROW_H + rows(3, 3) + BUTTON_H + 4 * PAD),
-        WinKind::Town(_) => (280, CAPTION_H + 3 * ROW_H + rows(2, 2) + BUTTON_H + 4 * PAD),
+        WinKind::Station(s) => {
+            let goods = station_goods(world, s).len() as i32;
+            (340, CAPTION_H + 2 * ROW_H + rows(8, 8) + goods * (ROW_H + CHART_H + PAD) + 2 * BUTTON_H + 5 * PAD)
+        }
+        WinKind::Industry(i) => {
+            let markets = world.industries[i].markets.iter().flatten().count() as i32;
+            (300, CAPTION_H + 3 * ROW_H + rows(3, 3) + markets * (ROW_H + CHART_H + PAD) + 2 * BUTTON_H + 5 * PAD)
+        }
+        WinKind::Town(t) => {
+            let markets = world.towns[t].markets.iter().flatten().count() as i32;
+            (300, CAPTION_H + 3 * ROW_H + rows(2, 2) + markets * (ROW_H + CHART_H + PAD) + 2 * BUTTON_H + 5 * PAD)
+        }
         WinKind::Towns => (300, CAPTION_H + rows(world.towns.len(), 14) + 2 * PAD),
         WinKind::Industries => (340, CAPTION_H + rows(world.industries.len(), 14) + 2 * PAD),
         WinKind::Stations => (300, CAPTION_H + rows(world.stations.len(), 14) + 2 * PAD),
@@ -832,11 +917,56 @@ fn window_size(kind: WinKind, world: &World) -> (i32, i32) {
         WinKind::Prices => (380, CAPTION_H + rows(18, 18) + ROW_H + 2 * PAD),
         WinKind::News => (420, CAPTION_H + rows(12, 12) + 2 * PAD),
         WinKind::Paper(_) => (440, 72),
-        WinKind::Help => (360, CAPTION_H + 17 * ROW_H + 2 * PAD),
+        WinKind::Help => (360, CAPTION_H + 18 * ROW_H + 2 * PAD),
+        WinKind::Graph => (440, CAPTION_H + 160 + rows(6, 6) + ROW_H + 2 * BUTTON_H + 5 * PAD),
     }
 }
 
-fn draw_window(ui: &mut Ui, win: &Win, world: &World, tool: Tool) -> i32 {
+fn range_buttons(ui: &mut Ui, x: i32, y: i32, current: ChartRange, colour: Colour) -> i32 {
+    let mut cx = x;
+    for r in [ChartRange::Days60, ChartRange::Year, ChartRange::Decade] {
+        ui.button(Rect::new(cx, y, 32, BUTTON_H), r.label(), colour, r == current, custom_action(Custom::SetRange(r)));
+        cx += 34;
+    }
+    cx
+}
+
+fn market_chart(ui: &mut Ui, x: i32, y: i32, w: i32, colour: Colour, world: &World, place: Place, good: usize, range: ChartRange, graphed: bool) -> i32 {
+    let Some(m) = world.market(place, good) else { return y };
+    let g = &world.goods[good];
+    let verb = if world.place_sells(place, good) { "sells" } else { "buys" };
+    let title = format!("{verb} {} at {:.1}, {} ago {}", g.name, m.price(g), range.label(), m.history.iter().rev().nth(range.samples() - 1).map_or("n/a".to_string(), |v| format!("{v:.1}")));
+    ui.label(x, y, &title);
+    let add = Rect::new(x + w - 50, y - 1, 50, ROW_H);
+    ui.button(add, if graphed { "graphed" } else { "graph" }, colour, graphed, custom_action(Custom::ToggleGraph(place, good)));
+    let r = Rect::new(x, y + ROW_H, w, CHART_H);
+    ui.chart(r, colour, &[Series { data: &m.history, colour: SERIES_COLOURS[0] }], g.base_price, range.samples());
+    r.bottom() + PAD
+}
+
+fn station_goods(world: &World, sid: usize) -> Vec<(usize, Vec<Place>)> {
+    let s = &world.stations[sid];
+    let mut out = Vec::new();
+    for g in 0..world.goods.len() {
+        let mut places: Vec<Place> = Vec::new();
+        for &i in &s.industries {
+            if world.industries[i].markets[g].is_some() {
+                places.push(Place::Industry(i));
+            }
+        }
+        for &t in &s.towns {
+            if world.towns[t].markets[g].is_some() {
+                places.push(Place::Town(t));
+            }
+        }
+        if !places.is_empty() {
+            out.push((g, places));
+        }
+    }
+    out
+}
+
+fn draw_window(ui: &mut Ui, win: &Win, world: &World, tool: Tool, range: ChartRange, graph: &[(Place, usize)]) -> i32 {
     let id = win.id;
     let r = win.rect;
     let mut max_scroll = 0;
@@ -950,6 +1080,29 @@ fn draw_window(ui: &mut Ui, win: &Win, world: &World, tool: Tool) -> i32 {
                 ui.label_colour(row.x + 2, row.y + 1, text, *colour);
             });
             y = list.bottom() + PAD;
+            let w = inner.w - 2 * PAD;
+            for (g, places) in station_goods(world, sid) {
+                let good = &world.goods[g];
+                let mut lx = ui.label(x, y, &format!("{}:", good.name)) + 6;
+                let series: Vec<Series> = places
+                    .iter()
+                    .enumerate()
+                    .map(|(k, &p)| Series { data: &world.market(p, g).unwrap().history, colour: SERIES_COLOURS[k % SERIES_COLOURS.len()] })
+                    .collect();
+                for (k, &p) in places.iter().enumerate() {
+                    let text = format!("{} {}", if world.place_sells(p, g) { "sells" } else { "buys" }, world.place_name(p));
+                    let tw = ui.c.text_width(&text);
+                    ui.c.fill_rect_rgb(Rect::new(lx, y + 2, 6, 6), SERIES_COLOURS[k % SERIES_COLOURS.len()]);
+                    ui.label(lx + 8, y, &text);
+                    ui.hit(Rect::new(lx, y, tw + 8, ROW_H), custom_action(Custom::ToggleGraph(p, g)));
+                    lx += tw + 14;
+                }
+                let r = Rect::new(x, y + ROW_H, w, CHART_H);
+                ui.chart(r, COMPANY_COLOUR, &series, good.base_price, range.samples());
+                y = r.bottom() + PAD;
+            }
+            range_buttons(ui, x, y, range, COMPANY_COLOUR);
+            y += BUTTON_H + PAD;
             let half = (inner.w - 3 * PAD) / 2;
             ui.button(Rect::new(x, y, half, BUTTON_H), "Centre view", COMPANY_COLOUR, false, custom_action(Custom::Centre(s.pos)));
             ui.button(Rect::new(x + half + PAD, y, half, BUTTON_H), &format!("Buy truck ({})", money(TRUCK_COST)), COMPANY_COLOUR, false, custom_action(Custom::BuyTruck(sid)));
@@ -978,6 +1131,12 @@ fn draw_window(ui: &mut Ui, win: &Win, world: &World, tool: Tool) -> i32 {
                 ui.label(row.x + 2, row.y + 1, &rows[i]);
             });
             y = list.bottom() + PAD;
+            for g in 0..world.goods.len() {
+                let graphed = graph.contains(&(Place::Industry(iid), g));
+                y = market_chart(ui, x, y, inner.w - 2 * PAD, Colour::Cream, world, Place::Industry(iid), g, range, graphed);
+            }
+            range_buttons(ui, x, y, range, Colour::Cream);
+            y += BUTTON_H + PAD;
             ui.button(Rect::new(x, y, 100, BUTTON_H), "Centre view", Colour::Cream, false, custom_action(Custom::Centre(ind.pos)));
         }
         WinKind::Town(tid) => {
@@ -997,6 +1156,12 @@ fn draw_window(ui: &mut Ui, win: &Win, world: &World, tool: Tool) -> i32 {
                 ui.label(row.x + 2, row.y + 1, &rows[i]);
             });
             y = list.bottom() + PAD;
+            for g in 0..world.goods.len() {
+                let graphed = graph.contains(&(Place::Town(tid), g));
+                y = market_chart(ui, x, y, inner.w - 2 * PAD, Colour::Brown, world, Place::Town(tid), g, range, graphed);
+            }
+            range_buttons(ui, x, y, range, Colour::Brown);
+            y += BUTTON_H + PAD;
             ui.button(Rect::new(x, y, 100, BUTTON_H), "Centre view", Colour::Brown, false, custom_action(Custom::Centre(t.pos)));
         }
         WinKind::Towns => {
@@ -1086,11 +1251,17 @@ fn draw_window(ui: &mut Ui, win: &Win, world: &World, tool: Tool) -> i32 {
             let inner = ui.window_frame(id, r, Colour::Grey, "Prices");
             let x = inner.x + PAD;
             let y = inner.y + PAD;
-            ui.label(x, y, "place                     good    side   price   stock/target");
+            ui.label(x, y, "place                     good    side   price   stock/target   (click to graph)");
             let rows = world.price_table();
             let list = Rect::new(x, y + ROW_H, inner.w - 2 * PAD, 18 * ROW_H + 2);
             max_scroll = ui.list(list, Colour::Grey, rows.len(), win.scroll, |ui, i, row| {
                 let p = &rows[i];
+                if graph.contains(&(p.place_id, p.good)) {
+                    ui.row_highlight(row, Colour::Grey);
+                } else if ui.hovered(row) {
+                    ui.row_highlight(row, Colour::Grey);
+                }
+                ui.hit(row, custom_action(Custom::ToggleGraph(p.place_id, p.good)));
                 ui.label(row.x + 2, row.y + 1, &p.place);
                 ui.label(row.x + 150, row.y + 1, &world.goods[p.good].name);
                 let (side, colour) = match p.side {
@@ -1127,6 +1298,40 @@ fn draw_window(ui: &mut Ui, win: &Win, world: &World, tool: Tool) -> i32 {
             ui.c.text_centred(inner, inner.y + 54, "(click to dismiss)", TextColour::Grey);
             ui.hit(r, Action::Close(id));
         }
+        WinKind::Graph => {
+            let inner = ui.window_frame(id, r, Colour::Grey, "Price graph");
+            let x = inner.x + PAD;
+            let mut y = inner.y + PAD;
+            let w = inner.w - 2 * PAD;
+            let chart = Rect::new(x, y, w, 160);
+            let series: Vec<Series> = graph
+                .iter()
+                .enumerate()
+                .filter_map(|(k, &(p, g))| world.market(p, g).map(|m| Series { data: &m.history, colour: SERIES_COLOURS[k % SERIES_COLOURS.len()] }))
+                .collect();
+            let base = graph.first().map_or(0.0, |&(_, g)| world.goods[g].base_price);
+            ui.chart(chart, Colour::Grey, &series, base, range.samples());
+            y = chart.bottom() + PAD;
+            range_buttons(ui, x, y, range, Colour::Grey);
+            ui.c.text_right(inner.right() - PAD, y + 2, "dotted line: base price of the first market", TextColour::Grey);
+            y += BUTTON_H + PAD;
+            ui.label(x, y, if graph.is_empty() { "Click a row in Prices, or a market in a town, industry or station window" } else { "Markets (click one to remove):" });
+            y += ROW_H;
+            let list = Rect::new(x, y, w, 6 * ROW_H + 2);
+            ui.list(list, Colour::Grey, graph.len(), win.scroll, |ui, i, row| {
+                let (p, g) = graph[i];
+                if ui.hovered(row) {
+                    ui.row_highlight(row, Colour::Grey);
+                }
+                ui.c.fill_rect_rgb(Rect::new(row.x + 3, row.y + 3, 6, 6), SERIES_COLOURS[i % SERIES_COLOURS.len()]);
+                let price = world.market(p, g).map_or(0.0, |m| m.price(&world.goods[g]));
+                let verb = if world.place_sells(p, g) { "sells" } else { "buys" };
+                ui.label(row.x + 14, row.y + 1, &format!("{} {verb} {} at {:.1}", world.place_name(p), world.goods[g].name, price));
+                ui.hit(row, custom_action(Custom::ToggleGraph(p, g)));
+            });
+            y = list.bottom() + PAD;
+            ui.button(Rect::new(x, y, 100, BUTTON_H), "Clear", Colour::Grey, false, custom_action(Custom::ClearGraph));
+        }
         WinKind::Help => {
             let inner = ui.window_frame(id, r, Colour::Grey, "Help");
             let x = inner.x + PAD;
@@ -1144,7 +1349,8 @@ fn draw_window(ui: &mut Ui, win: &Win, world: &World, tool: Tool) -> i32 {
                 "for a good, then click the station.",
                 "A truck only buys what it can sell at a 20% margin at",
                 "its next unload stop, and waits for a full load.",
-                "V trucks   F finances   P prices   Esc cancel / close",
+                "V trucks   F finances   P prices   G price graph   Esc cancel / close",
+                "O: price overlay on the map. Click a price row to graph it.",
                 "Build roads and stations; watch the prices window.",
                 "Cheap here and dear there is a route.",
                 "Repay the loan early; 6% on 150,000 is 9,000 a year.",
@@ -1442,6 +1648,38 @@ mod tests {
             app.key("o");
         }
         assert_eq!(app.overlay, None);
+    }
+
+    #[test]
+    fn price_history_is_charted_and_graphed() {
+        let set = sprites();
+        let pal = Palette::new(&set);
+        let mut app = App::new(generate(1, 64, 40, 6), (1280, 800));
+        let mut c = Canvas::new(1280, 800, &set, &pal);
+        app.open(WinKind::Town(0));
+        app.open(WinKind::Industry(0));
+        app.render(&mut c);
+        app.world.run(400);
+        app.key("g");
+        assert!(app.wins.iter().any(|w| w.kind == WinKind::Graph));
+        let grain = freightline_sim::goods::GRAIN;
+        click_button(&mut app, &mut c, &custom_action(Custom::ToggleGraph(Place::Town(0), grain)));
+        assert_eq!(app.graph, vec![(Place::Town(0), grain)]);
+        app.key("p");
+        app.render(&mut c);
+        let farm = app.world.industries.iter().position(|i| i.kind == IndustryKind::Farm).unwrap();
+        click_button(&mut app, &mut c, &custom_action(Custom::ToggleGraph(Place::Industry(farm), grain)));
+        assert_eq!(app.graph.len(), 2, "a prices row adds its market to the graph");
+        for r in [ChartRange::Days60, ChartRange::Decade, ChartRange::Year] {
+            click_button(&mut app, &mut c, &custom_action(Custom::SetRange(r)));
+            assert_eq!(app.chart_range, r);
+            app.render(&mut c);
+        }
+        click_button(&mut app, &mut c, &custom_action(Custom::ToggleGraph(Place::Town(0), grain)));
+        assert_eq!(app.graph, vec![(Place::Industry(farm), grain)]);
+        click_button(&mut app, &mut c, &custom_action(Custom::ClearGraph));
+        assert!(app.graph.is_empty());
+        app.render(&mut c);
     }
 
     #[test]

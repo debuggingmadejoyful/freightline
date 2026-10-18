@@ -3,12 +3,16 @@ use serde::{Deserialize, Serialize};
 
 pub const CHUNKS: usize = 10;
 pub const CAPACITY_MULTIPLE: f64 = 4.0;
+pub const SAMPLE_DAYS: u32 = 6;
+pub const HISTORY_SAMPLES: usize = 600;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Market {
     pub inventory: f64,
     pub target: f64,
     pub leak: f64,
+    #[serde(default)]
+    pub history: Vec<f32>,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -19,11 +23,19 @@ pub struct Trade {
 
 impl Market {
     pub fn new(target: f64, leak: f64) -> Self {
-        Market { inventory: target, target, leak }
+        Market { inventory: target, target, leak, history: Vec::new() }
     }
 
     pub fn empty(target: f64, leak: f64) -> Self {
-        Market { inventory: 0.0, target, leak }
+        Market { inventory: 0.0, target, leak, history: Vec::new() }
+    }
+
+    pub fn sample(&mut self, good: &Good) {
+        self.history.push(self.price(good) as f32);
+        if self.history.len() > HISTORY_SAMPLES {
+            let extra = self.history.len() - HISTORY_SAMPLES;
+            self.history.drain(..extra);
+        }
     }
 
     pub fn price(&self, good: &Good) -> f64 {

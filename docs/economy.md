@@ -27,6 +27,10 @@ transport, a town is supplied at about half its demand and its price sits near `
 base; a producer with no customers settles at three times its target stock and sells at
 the floor. Those are the two ends of the spread the player lives in.
 
+Every market keeps a price history: a sample every `SAMPLE_DAYS` (six days), the
+newest `HISTORY_SAMPLES` (600, ten years) kept, so a save carries the decade the charts
+show. It is a record, not state the economy reads.
+
 ## Industries
 
 An industry has a recipe (inputs per day, outputs per day) and a scale. Each day it
@@ -109,6 +113,7 @@ All live as `pub const` in the module named. Change the constant and this table 
 | --- | --- | --- | --- |
 | base price, elasticity | coal 20, 1.2; grain 15, 1.2; goods 60, 1.0 | goods | price curve per good |
 | CHUNKS | 10 | market | repricing steps per trade |
+| SAMPLE_DAYS, HISTORY_SAMPLES | 6, 600 | market | price history cadence and length (ten years) |
 | CAPACITY_MULTIPLE | 4 | market | a market holds at most 4x target |
 | LEAK | 1/60 | town, industry | daily drift of stock toward target |
 | STOCK_DAYS | 30 | town, industry | target is 30 days of demand or production |
