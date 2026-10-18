@@ -1,0 +1,76 @@
+# Playing and scripting
+
+## Commands
+
+```
+cargo run -- play --seed 1                                  REPL on a fresh world
+cargo run -- play --seed 1 --script scenarios/first_routes.txt
+cargo run -- sim --seed 1 --days 3600 --csv prices.csv      batch, prints a report
+cargo run -- sim --seed 1 --script scenarios/x.txt --days 3240
+```
+
+`--width`, `--height`, `--towns` change generation (defaults 64, 40, 6). `sim` runs the
+script first, then `--days` more days.
+
+## REPL reference
+
+| command | effect |
+| --- | --- |
+| `map` | ASCII map with coordinate rulers. T town, C colliery, F farm, W works, P power station, S station, # road, ~ water, v vehicle |
+| `towns`, `industries`, `stations`, `vehicles` | tables with ids |
+| `prices` | every market: place, good, whether it buys or sells, current price, stock against target |
+| `money` | cash, loan, net worth, ledger totals for the last 360 days |
+| `news` | headlines from the last year |
+| `date` | day number and calendar date |
+| `digest` | the JSON summary a generator would receive |
+| `near T0` / `near I3` | nearest buildable tile to a town or industry, for placing a station |
+| `road X1 Y1 X2 Y2` | build road along the cheapest route over existing road and buildable land; 80 per new tile |
+| `station X Y [name]` | road station, 1,500; serves everything within 4 tiles (Chebyshev) |
+| `truck S0` | buy a truck at a station, 6,000 |
+| `orders V0 load:S0:grain unload:S1:grain` | replace a vehicle's orders; goods by name or id |
+| `run [days]` | advance; prints date, cash, and any news since the last run |
+| `strike I2 [days]` | external event: industry stops producing |
+| `shock grain 1.5` | external event: multiply every town's demand for a good |
+| `headline text` | external event: news only |
+| `borrow N`, `repay N` | loan, capped at 500,000 |
+| `csv FILE` | from now on, append a row per day of cash, populations and every price |
+| `save FILE`, `load FILE` | whole world as JSON |
+| `quit` | |
+
+Ids are prefixed letters plus index: T towns, I industries, S stations, V vehicles.
+Coordinates are `x y` with the origin top left as the map prints them.
+
+## Building a route
+
+1. `towns` and `industries` to find a producer and a consumer of the same good. Farms sell
+   grain; towns buy grain and goods; works buy grain and sell goods; collieries sell coal;
+   power stations buy coal.
+2. `near I4` to find a tile beside the producer. Check with `map` that the station will
+   not also sit within 4 tiles of the consumer, or the truck will buy and sell at the same
+   station.
+3. `station` at each end, `road` between them, `truck` at the producer end, `orders`.
+4. `run 60`, then `vehicles` and `money`. A truck shows Waiting while it fills; that is
+   normal. Waiting for a long time with nothing aboard means the spread at that moment is
+   under the 20% margin.
+
+## Reading the numbers
+
+- A town with no deliveries sits at 50% supplied and pays about 3.3 times base price.
+  Its population is flat. Grain base is 15, so expect about 49.
+- A producer with no customers sits at three times its target stock and sells at the floor,
+  0.2 times base. Expect 3 for grain, 4 for coal.
+- Loan interest at 6% on 150,000 is 9,000 a year, more than three trucks cost to run.
+  Repaying early is the first good decision.
+- Industry scale above 1.00 means your service is growing it. Scale drifts down when its
+  output storage is full.
+
+## Scenarios
+
+`scenarios/first_routes.txt` is the reference: on seed 1 it builds a grain route into
+Eastwick and a two-truck coal route to Eastwick Power Station, runs a year and prints the
+books. Keep it working; it is the smoke test for balance changes. Ten-year reference
+numbers are in `docs/log.md`.
+
+Scripts are plain REPL lines. `run` inside a script advances time; a script can end
+without `quit` and the REPL continues from there, which is the quickest way to set up a
+situation and then poke at it by hand.

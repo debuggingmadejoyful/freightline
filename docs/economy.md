@@ -1,4 +1,4 @@
-# Design
+# Economy and rules
 
 ## Principles
 
@@ -84,7 +84,32 @@ summary an LLM would be given to choose one. The simulation validates and applie
 exactly as it does player commands, so a generated event can never put the world in a
 state the rules do not allow.
 
+## Constants
+
+All live as `pub const` in the module named. Change the constant and this table together.
+
+| constant | value | module | meaning |
+| --- | --- | --- | --- |
+| base price, elasticity | coal 20, 1.2; grain 15, 1.2; goods 60, 1.0 | goods | price curve per good |
+| CHUNKS | 10 | market | repricing steps per trade |
+| CAPACITY_MULTIPLE | 4 | market | a market holds at most 4x target |
+| LEAK | 1/60 | town, industry | daily drift of stock toward target |
+| STOCK_DAYS | 30 | town, industry | target is 30 days of demand or production |
+| per-capita demand | grain 0.002, goods 0.0005 | town (`Town::new`) | units per person per day |
+| GROWTH | 0.0002 | town | daily population factor times (supply ratio - 0.5) |
+| recipes | colliery 4 coal; farm 3 grain; works 2 grain to 1 goods; power station 4 coal | industry | units per day at scale 1 |
+| GROW, SHRINK | 0.002, 0.001 | industry | daily scale change; cap 5.0, floor 0.2 |
+| CATCHMENT | 4 | station | Chebyshev radius served |
+| BUILD_COST | 1,500 | station | |
+| ROAD_COST | 80 | map | per new tile |
+| TRUCK_COST, CAPACITY, SPEED, RUNNING | 6,000; 20; 8 tiles/day; 3/day | vehicle | |
+| MAX_WAIT_DAYS | 10 | vehicle | leave with a partial load after this |
+| MIN_MARGIN | 0.2 | world | buy only under bid times (1 - margin) |
+| STARTING_LOAN, INTEREST_RATE, MAX_LOAN | 150,000; 6%; 500,000 | company | interest charged monthly |
+| DAYS_PER_MONTH, DAYS_PER_YEAR, START_YEAR | 30, 360, 1950 | world | |
+
 ## Not yet
 
 Rail, signals, competitors, land value, a macro layer, terrain height, seasons,
 vehicle models and ageing, town buildings and roads of their own, a graphical client.
+Each goes in as its own section here when it exists.
