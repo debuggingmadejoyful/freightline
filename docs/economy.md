@@ -66,6 +66,23 @@ running cost is small next to the purchase price: a truck costs 6,000 and about 
 year to run. Movement is `speed` tiles
 per day along an A* route over road tiles, executed and repriced on arrival.
 
+A vehicle can be sold at any time for its resale value, which falls in a straight line
+from the purchase price to zero over `VEHICLE_LIFE_DAYS` (ten years):
+
+    value = price * max(0, 1 - age / 3600)
+
+So a truck bought to test a route and sold a month later costs about 50 in depreciation
+plus its running costs, while holding one costs 600 a year in lost value on top of the
+1,100 to run it. Cargo aboard a sold vehicle is written off. A sold vehicle keeps its id
+and is flagged `sold`; it no longer ticks, costs or appears in lists. Ageing, breakdowns
+and a scrap value come with the vehicle timeline in milestone 6.
+
+Road can be removed in any rectangle for `ROAD_CLEAR_COST` a tile, a quarter of what it
+cost to lay, so unwinding a route is cheap but not free. Station tiles are never cleared
+and a tile with a vehicle on it refuses. Any vehicle whose planned path crossed a removed
+tile drops the plan and re-routes next day; if no road remains it reports no route and
+waits for one.
+
 ## Company
 
 Starts with a 150,000 loan at 6% and the same in cash. Interest is charged monthly. Every
@@ -102,8 +119,10 @@ All live as `pub const` in the module named. Change the constant and this table 
 | CATCHMENT | 4 | station | Chebyshev radius served |
 | BUILD_COST | 1,500 | station | |
 | ROAD_COST | 80 | map | per new tile |
+| ROAD_CLEAR_COST | 20 | map | per road tile removed |
 | TRUCK_COST, CAPACITY, SPEED, RUNNING | 6,000; 20; 8 tiles/day; 3/day | vehicle | |
 | MAX_WAIT_DAYS | 10 | vehicle | leave with a partial load after this |
+| VEHICLE_LIFE_DAYS | 3,600 | vehicle | resale value reaches zero after this |
 | MIN_MARGIN | 0.2 | world | buy only under bid times (1 - margin) |
 | STARTING_LOAN, INTEREST_RATE, MAX_LOAN | 150,000; 6%; 500,000 | company | interest charged monthly |
 | DAYS_PER_MONTH, DAYS_PER_YEAR, START_YEAR | 30, 360, 1950 | world | |

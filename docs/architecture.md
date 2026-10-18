@@ -40,13 +40,13 @@ including the rng, and the tests check that a loaded world continues identically
 | module | holds |
 | --- | --- |
 | `geom` | `Pos`, manhattan and chebyshev distance, four neighbours |
-| `map` | `Map` of `Tile`s (terrain, road, station, occupant), A* `route` with a passability closure, `plan_road`, `road_route`, `nearest_buildable` |
+| `map` | `Map` of `Tile`s (terrain, road, station, occupant), A* `route` with a passability closure, `plan_road`, `road_route`, `rect_tiles`, `nearest_buildable` |
 | `goods` | `Good` (name, base price, elasticity), the default three, `lookup` by name |
 | `market` | `Market` (inventory, target, leak): `price`, chunked `take` and `put`, daily `settle` |
 | `town` | `Town`: population, per-capita demand, a market per consumed good, daily `tick` |
 | `industry` | `IndustryKind` recipes, `Industry` with scale, input and output markets, strike days, daily `tick` |
 | `station` | `Station`: position, the towns and industries in catchment |
-| `vehicle` | `Order`, `OrderKind`, `VehicleState`, `Vehicle` with path, cargo, orders, waiting, profit, and `trail`, the tiles it passed through in the last tick, for the renderer |
+| `vehicle` | `Order`, `OrderKind`, `VehicleState`, `Vehicle` with path, cargo, orders, waiting, profit, purchase price and day for `value`, the `sold` tombstone, and `trail`, the tiles it passed through in the last tick, for the renderer |
 | `company` | `Company`: cash, loan, interest, `LedgerEntry` by category, `totals_since` |
 | `command` | `Command` and `ExternalEvent` enums |
 | `world` | `World`: `apply`, `tick`, vehicle stepping and trading, `price_table`, `digest`, save/load, tests |
@@ -55,15 +55,16 @@ including the rng, and the tests check that a loaded world continues identically
 | `report` | plain-text tables and the ASCII map, CSV header and row for time series |
 
 Ids are `usize` indices into the world's `Vec`s. Nothing is ever removed, so ids are
-stable. When removal is needed (selling a vehicle, closing an industry) add a tombstone
-flag rather than shifting indices.
+stable. Removal is a tombstone flag: a sold vehicle has `sold = true`, stays in the `Vec`
+and is skipped by `tick`, `live_vehicles()`, the reports and the client. Closing an
+industry will work the same way.
 
 ## A day in `tick`
 
 1. `day += 1`.
 2. Each town consumes, updates targets, leaks, adjusts population.
 3. Each industry updates targets, serves a strike or produces, leaks, adjusts scale.
-4. Each vehicle in id order: if it has no orders it idles. If its path is empty it either
+4. Each live vehicle in id order: if it has no orders it idles. If its path is empty it either
    trades at the station it is on, or computes a road route to its target station. Then
    it moves `speed` tiles along the path. On arrival it executes the order. A load order
    that does not complete leaves it Waiting; it retries next tick.

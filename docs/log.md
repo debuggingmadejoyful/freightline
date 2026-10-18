@@ -74,3 +74,28 @@ milestone 3, the economy on the map.
 Next session: start milestone 3 at step 1 of its build order in `docs/roadmap.md`. The
 client is checked with `freightline-gui shot`; see the graphical client section of
 `docs/architecture.md`. Reference numbers for the economy are unchanged from milestone 1.
+
+## 2026-10-18 Milestone 3 step 1: sell truck and remove road
+
+`SellTruck` and `RemoveRoad` commands, `sell` and `bulldoze` in the CLI, a dynamite tool
+on the toolbar and a Sell button in the truck window. Two sim tests and one client test
+that unwinds a route by mouse. Ten tests in all.
+
+Decisions:
+
+- Resale value is straight-line depreciation to zero over ten years, tracked by a
+  `bought_day` on the vehicle. A flat resale fraction would make every trial route cost
+  half a truck the moment it is bought; depreciation makes a quick experiment cost about
+  50 and a held truck 600 a year, which is the number the routes window will show as
+  capital tied up. Zero at ten years is fine until ageing arrives in milestone 6.
+- Sold vehicles are tombstoned (`sold` flag), not removed, so ids and the client's
+  window and tool encodings stay valid. Everything that iterates vehicles goes through
+  `live_vehicles()`.
+- Road removal is a rectangle, as TT's demolish, at 20 a tile. Station tiles stay, a
+  tile under a truck refuses, and any truck whose planned path crossed a cleared tile
+  drops its plan and re-routes or reports no route.
+
+Economy unchanged; the ten-year first_routes numbers match the milestone 1 table.
+
+Next session: milestone 3 step 2, the price overlay, then step 3 the route estimate.
+Both are client only. Stop and look after step 3 before the sim grows a price history.

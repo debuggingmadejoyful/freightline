@@ -22,7 +22,7 @@ pub fn map_ascii(w: &World) -> String {
         for x in 0..w.map.width {
             let p = Pos::new(x, y);
             let t = w.map.tile(p);
-            let c = if w.vehicles.iter().any(|v| v.pos == p) {
+            let c = if w.live_vehicles().any(|(_, v)| v.pos == p) {
                 'v'
             } else if t.station.is_some() {
                 'S'
@@ -83,7 +83,7 @@ pub fn stations(w: &World) -> String {
 
 pub fn vehicles(w: &World) -> String {
     let mut out = String::from("id  name       pos      state       cargo          order                 profit\n");
-    for (i, v) in w.vehicles.iter().enumerate() {
+    for (i, v) in w.live_vehicles() {
         let cargo = match v.cargo {
             Some((g, q)) => format!("{:.0} {}", q, w.goods[g].name),
             None => "empty".into(),

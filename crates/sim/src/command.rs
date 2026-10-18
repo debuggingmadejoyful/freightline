@@ -9,7 +9,9 @@ use serde::{Deserialize, Serialize};
 pub enum Command {
     BuildRoad { from: Pos, to: Pos },
     BuildStation { pos: Pos, name: String },
+    RemoveRoad { from: Pos, to: Pos },
     BuyTruck { station: StationId },
+    SellTruck { vehicle: VehicleId },
     SetOrders { vehicle: VehicleId, orders: Vec<Order> },
     Borrow { amount: f64 },
     Repay { amount: f64 },

@@ -133,7 +133,7 @@ impl View {
     }
 
     pub fn pick(&self, sx: i32, sy: i32, viewport: Rect, world: &World, frac: f64) -> Pick {
-        for (vid, v) in world.vehicles.iter().enumerate().rev() {
+        for (vid, v) in world.live_vehicles().collect::<Vec<_>>().into_iter().rev() {
             let (fx, fy, _) = vehicle_position(v, frac);
             let (wx, wy) = world_point(fx + 0.5, fy + 0.5);
             let (x, y) = self.to_screen(wx, wy, viewport);
@@ -212,7 +212,7 @@ impl View {
                 }
             }
         }
-        for v in &world.vehicles {
+        for (_, v) in world.live_vehicles() {
             let (fx, fy, dir) = vehicle_position(v, frac);
             let (wx, wy) = world_point(fx + 0.5, fy + 0.5);
             let (sx, sy) = self.to_screen(wx, wy, viewport);

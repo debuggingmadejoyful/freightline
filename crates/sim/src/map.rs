@@ -7,6 +7,7 @@ use std::cmp::Reverse;
 use std::collections::{BTreeMap, BinaryHeap};
 
 pub const ROAD_COST: f64 = 80.0;
+pub const ROAD_CLEAR_COST: f64 = 20.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Terrain {
@@ -125,6 +126,19 @@ impl Map {
 
     pub fn plan_road(&self, from: Pos, to: Pos) -> Option<Vec<Pos>> {
         self.route(from, to, |t| t.road || t.is_buildable())
+    }
+
+    pub fn rect_tiles(&self, a: Pos, b: Pos) -> Vec<Pos> {
+        let mut out = Vec::new();
+        for y in a.y.min(b.y)..=a.y.max(b.y) {
+            for x in a.x.min(b.x)..=a.x.max(b.x) {
+                let p = Pos::new(x, y);
+                if self.in_bounds(p) {
+                    out.push(p);
+                }
+            }
+        }
+        out
     }
 
     pub fn nearest_buildable(&self, origin: Pos, max_radius: i32) -> Option<Pos> {

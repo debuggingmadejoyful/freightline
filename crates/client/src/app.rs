@@ -5,7 +5,7 @@ use crate::view::{Pick, View, COMPANY_COLOUR};
 use freightline_sim::command::Command;
 use freightline_sim::company::LedgerCategory;
 use freightline_sim::geom::Pos;
-use freightline_sim::map::ROAD_COST;
+use freightline_sim::map::{ROAD_CLEAR_COST, ROAD_COST};
 use freightline_sim::station::{BUILD_COST, CATCHMENT};
 use freightline_sim::vehicle::{Order, OrderKind, VehicleState, TRUCK_COST};
 use freightline_sim::world::{Side, DAYS_PER_YEAR};
@@ -24,6 +24,7 @@ const SPR_TRUCKBAY: usize = 750;
 const SPR_MESSAGES: usize = 680;
 const SPR_QUERY: usize = 723;
 const SPR_SAVE: usize = 724;
+const SPR_DYNAMITE: usize = 703;
 const NORMAL_DAY_SECS: f64 = 1.5;
 const FAST_DAY_SECS: f64 = 0.25;
 const MAX_TICKS_PER_FRAME: u32 = 24;
@@ -40,6 +41,7 @@ pub enum Speed {
 pub enum Tool {
     None,
     Road { start: Option<Pos> },
+    Bulldoze { start: Option<Pos> },
     Station,
     BuyTruck,
     OrderPick { vehicle: usize, kind: OrderKind },
@@ -109,6 +111,7 @@ enum Custom {
     OrderRemove(usize, usize),
     OrdersClear(usize),
     Save,
+    Sell(usize),
 }
 
 impl App {
@@ -314,6 +317,7 @@ impl App {
             "+" | "=" => self.view.zoom_at(-1, self.size.0 / 2, self.size.1 / 2, self.viewport()),
             "-" => self.view.zoom_at(1, self.size.0 / 2, self.size.1 / 2, self.viewport()),
             "r" => self.tool = Tool::Road { start: None },
+            "b" => self.tool = Tool::Bulldoze { start: None },
             "s" => self.tool = Tool::Station,
             "t" => self.tool = Tool::BuyTruck,
             "v" => self.open(WinKind::Vehicles),
@@ -372,6 +376,11 @@ impl App {
             Custom::OrdersClear(v) => {
                 self.apply(Command::SetOrders { vehicle: v, orders: Vec::new() });
             }
+            Custom::Sell(v) => {
+                if self.apply(Command::SellTruck { vehicle: v }).is_some() {
+                    self.wins.retain(|w| w.kind != WinKind::Vehicle(v));
+                }
+            }
             Custom::Save => {
                 let path = self.save_path.clone().unwrap_or_else(|| std::path::PathBuf::from("freightline.save.json"));
                 match std::fs::write(&path, self.world.to_json()) {
@@ -411,6 +420,16 @@ impl App {
                         if self.apply(Command::BuildRoad { from: s, to: p }).is_some() {
                             self.tool = Tool::Road { start: Some(p) };
                         }
+                    }
+                }
+            }
+            Tool::Bulldoze { start } => {
+                let Some(p) = tile else { return };
+                match start {
+                    None => self.tool = Tool::Bulldoze { start: Some(p) },
+                    Some(s) => {
+                        self.apply(Command::RemoveRoad { from: s, to: p });
+                        self.tool = Tool::Bulldoze { start: None };
                     }
                 }
             }
@@ -484,7 +503,15 @@ impl App {
                     None => (vec![s, h], true, Some("no route".into())),
                 }
             }
-            Tool::Road { start: None } | Tool::BuyTruck | Tool::OrderPick { .. } => (hover.into_iter().collect(), false, None),
+            Tool::Bulldoze { start: Some(s) } => {
+                let Some(h) = hover else { return (vec![s], false, None) };
+                let tiles = self.world.map.rect_tiles(s, h);
+                let roads = tiles.iter().filter(|&&p| self.world.map.tile(p).road && self.world.map.tile(p).station.is_none()).count();
+                let cost = roads as f64 * ROAD_CLEAR_COST;
+                let ok = roads > 0 && self.world.company.can_afford(cost);
+                (tiles, !ok, Some(format!("{roads} road tiles, {}", money(cost))))
+            }
+            Tool::Road { start: None } | Tool::Bulldoze { start: None } | Tool::BuyTruck | Tool::OrderPick { .. } => (hover.into_iter().collect(), false, None),
             Tool::Station => {
                 let Some(h) = hover else { return (Vec::new(), false, None) };
                 let mut tiles = Vec::new();
@@ -534,7 +561,7 @@ impl App {
 
     fn draw_toolbar(&self, ui: &mut Ui) {
         let colour = Colour::Grey;
-        let items: [(usize, Custom, bool); 11] = [
+        let items: [(usize, Custom, bool); 12] = [
             (SPR_PAUSE, Custom::Speed(if self.speed == Speed::Paused { Speed::Normal } else { Speed::Paused }), self.speed == Speed::Paused),
             (0, Custom::Speed(Speed::Fast), self.speed == Speed::Fast),
             (1, Custom::Speed(Speed::Fastest), self.speed == Speed::Fastest),
@@ -544,6 +571,7 @@ impl App {
             (SPR_INDUSTRY, Custom::Open(WinKind::Industries), false),
             (SPR_GRAPHS, Custom::Open(WinKind::Prices), false),
             (SPR_BUILDROAD, Custom::Tool(Tool::Road { start: None }), matches!(self.tool, Tool::Road { .. })),
+            (SPR_DYNAMITE, Custom::Tool(Tool::Bulldoze { start: None }), matches!(self.tool, Tool::Bulldoze { .. })),
             (SPR_TRUCKBAY, Custom::Tool(Tool::Station), self.tool == Tool::Station),
             (2, Custom::Tool(Tool::BuyTruck), self.tool == Tool::BuyTruck),
         ];
@@ -575,6 +603,8 @@ impl App {
             Tool::None => None,
             Tool::Road { start: None } => Some("Build road: click the first tile".to_string()),
             Tool::Road { start: Some(_) } => Some("Build road: click the last tile (Esc to stop)".to_string()),
+            Tool::Bulldoze { start: None } => Some("Remove road: click one corner".to_string()),
+            Tool::Bulldoze { start: Some(_) } => Some(format!("Remove road: click the other corner ({} a tile)", money(ROAD_CLEAR_COST))),
             Tool::Station => Some("Build truck station: click a tile".to_string()),
             Tool::BuyTruck => Some(format!("Buy truck ({}): click a station", money(TRUCK_COST))),
             Tool::OrderPick { vehicle, kind } => Some(format!(
@@ -627,7 +657,8 @@ fn encode(c: &Custom) -> (u32, i32, i32) {
         Custom::Tool(Tool::Road { .. }) => (1, 1, 0),
         Custom::Tool(Tool::Station) => (1, 2, 0),
         Custom::Tool(Tool::BuyTruck) => (1, 3, 0),
-        Custom::Tool(Tool::OrderPick { vehicle, kind }) => (1, 4 + *vehicle as i32 * 8 + order_code(*kind), 0),
+        Custom::Tool(Tool::Bulldoze { .. }) => (1, 4, 0),
+        Custom::Tool(Tool::OrderPick { vehicle, kind }) => (1, 5 + *vehicle as i32 * 8 + order_code(*kind), 0),
         Custom::Speed(Speed::Paused) => (2, 0, 0),
         Custom::Speed(Speed::Normal) => (2, 1, 0),
         Custom::Speed(Speed::Fast) => (2, 2, 0),
@@ -644,6 +675,7 @@ fn encode(c: &Custom) -> (u32, i32, i32) {
         Custom::OrderRemove(v, i) => (9, *v as i32, *i as i32),
         Custom::OrdersClear(v) => (10, *v as i32, 0),
         Custom::Save => (11, 0, 0),
+        Custom::Sell(v) => (12, *v as i32, 0),
     }
 }
 
@@ -654,7 +686,8 @@ fn decode(code: u32, a: i32, b: i32) -> Option<Custom> {
             1 => Tool::Road { start: None },
             2 => Tool::Station,
             3 => Tool::BuyTruck,
-            n => Tool::OrderPick { vehicle: ((n - 4) / 8) as usize, kind: order_from_code((n - 4) % 8) },
+            4 => Tool::Bulldoze { start: None },
+            n => Tool::OrderPick { vehicle: ((n - 5) / 8) as usize, kind: order_from_code((n - 5) % 8) },
         }),
         2 => Custom::Speed(match a {
             0 => Speed::Paused,
@@ -671,6 +704,7 @@ fn decode(code: u32, a: i32, b: i32) -> Option<Custom> {
         9 => Custom::OrderRemove(a as usize, b as usize),
         10 => Custom::OrdersClear(a as usize),
         11 => Custom::Save,
+        12 => Custom::Sell(a as usize),
         _ => return None,
     })
 }
@@ -730,7 +764,7 @@ fn kind_from_code(a: i32, b: i32) -> Option<WinKind> {
 fn window_size(kind: WinKind, world: &World) -> (i32, i32) {
     let rows = |n: usize, max: usize| (n.clamp(1, max) as i32) * ROW_H + 2;
     match kind {
-        WinKind::Vehicles => (330, CAPTION_H + rows(world.vehicles.len(), 14) + 2 * PAD),
+        WinKind::Vehicles => (330, CAPTION_H + rows(world.live_vehicles().count(), 14) + 2 * PAD),
         WinKind::Vehicle(_) => (300, CAPTION_H + 4 * ROW_H + rows(6, 6) + 3 * BUTTON_H + 5 * PAD),
         WinKind::Station(_) => (320, CAPTION_H + 2 * ROW_H + rows(8, 8) + BUTTON_H + 4 * PAD),
         WinKind::Industry(_) => (300, CAPTION_H + 3 * ROW_H + rows(3, 3) + BUTTON_H + 4 * PAD),
@@ -742,7 +776,7 @@ fn window_size(kind: WinKind, world: &World) -> (i32, i32) {
         WinKind::Prices => (380, CAPTION_H + rows(18, 18) + ROW_H + 2 * PAD),
         WinKind::News => (420, CAPTION_H + rows(12, 12) + 2 * PAD),
         WinKind::Paper(_) => (440, 72),
-        WinKind::Help => (360, CAPTION_H + 15 * ROW_H + 2 * PAD),
+        WinKind::Help => (360, CAPTION_H + 17 * ROW_H + 2 * PAD),
     }
 }
 
@@ -754,7 +788,9 @@ fn draw_window(ui: &mut Ui, win: &Win, world: &World, tool: Tool) -> i32 {
         WinKind::Vehicles => {
             let inner = ui.window_frame(id, r, COMPANY_COLOUR, "Trucks");
             let list = inner.shrink(PAD);
-            max_scroll = ui.list(list, COMPANY_COLOUR, world.vehicles.len(), win.scroll, |ui, i, row| {
+            let live: Vec<usize> = world.live_vehicles().map(|(i, _)| i).collect();
+            max_scroll = ui.list(list, COMPANY_COLOUR, live.len(), win.scroll, |ui, k, row| {
+                let i = live[k];
                 let v = &world.vehicles[i];
                 if ui.hovered(row) {
                     ui.row_highlight(row, COMPANY_COLOUR);
@@ -770,7 +806,7 @@ fn draw_window(ui: &mut Ui, win: &Win, world: &World, tool: Tool) -> i32 {
             });
         }
         WinKind::Vehicle(vid) => {
-            let Some(v) = world.vehicles.get(vid) else { return 0 };
+            let Some(v) = world.vehicles.get(vid).filter(|v| !v.sold) else { return 0 };
             let inner = ui.window_frame(id, r, COMPANY_COLOUR, &v.name);
             let x = inner.x + PAD;
             let mut y = inner.y + PAD;
@@ -817,9 +853,11 @@ fn draw_window(ui: &mut Ui, win: &Win, world: &World, tool: Tool) -> i32 {
                 ui.button(Rect::new(x + 40 + gi as i32 * bw, y, bw, BUTTON_H), &g.name, COMPANY_COLOUR, pressed, custom_action(Custom::OrderPick(vid, kind)));
             }
             y += BUTTON_H + PAD;
-            let half = (inner.w - 3 * PAD) / 2;
-            ui.button(Rect::new(x, y, half, BUTTON_H), "Centre view", COMPANY_COLOUR, false, custom_action(Custom::Centre(v.pos)));
-            ui.button(Rect::new(x + half + PAD, y, half, BUTTON_H), "Clear orders", COMPANY_COLOUR, false, custom_action(Custom::OrdersClear(vid)));
+            let third = (inner.w - 4 * PAD) / 3;
+            ui.button(Rect::new(x, y, third, BUTTON_H), "Centre view", COMPANY_COLOUR, false, custom_action(Custom::Centre(v.pos)));
+            ui.button(Rect::new(x + third + PAD, y, third, BUTTON_H), "Clear orders", COMPANY_COLOUR, false, custom_action(Custom::OrdersClear(vid)));
+            let sell = format!("Sell {}", money(v.value(world.day)));
+            ui.button(Rect::new(x + 2 * (third + PAD), y, third, BUTTON_H), &sell, COMPANY_COLOUR, false, custom_action(Custom::Sell(vid)));
         }
         WinKind::Station(sid) => {
             let Some(s) = world.stations.get(sid) else { return 0 };
@@ -1026,8 +1064,10 @@ fn draw_window(ui: &mut Ui, win: &Win, world: &World, tool: Tool) -> i32 {
                 "Right drag: scroll the map     Wheel: zoom",
                 "Space: pause     1 / 2 / 3: normal, fast, fastest",
                 "R: road tool. Click the start tile, then the end tile.",
+                "B: bulldozer. Click two corners; road between them goes.",
                 "S: station tool. Click a tile; it serves 4 tiles around.",
                 "T: buy a truck at the station you click (6,000).",
+                "Sell in the truck window: value falls to 0 over 10 years.",
                 "Trucks need orders: open the truck, pick Load or Unload",
                 "for a good, then click the station.",
                 "A truck only buys what it can sell at a 20% margin at",
@@ -1189,6 +1229,49 @@ mod tests {
         assert!(app.world.day >= 360);
         assert!(app.world.vehicles[0].profit > 0.0, "truck profit {}", app.world.vehicles[0].profit);
         app.render(&mut c);
+    }
+
+    #[test]
+    fn a_route_can_be_unwound_with_the_mouse() {
+        let set = sprites();
+        let pal = Palette::new(&set);
+        let mut app = App::new(generate(5, 64, 48, 6), (1280, 800));
+        let mut c = Canvas::new(1280, 800, &set, &pal);
+        let (farm_pos, town_pos) = {
+            let w = &app.world;
+            let farms = w.industries.iter().filter(|i| i.kind == IndustryKind::Farm);
+            farms.flat_map(|f| w.towns.iter().map(move |t| (f.pos, t.pos))).min_by_key(|(f, t)| f.manhattan(*t)).unwrap()
+        };
+        let s_farm = app.world.map.nearest_buildable(farm_pos, 2).unwrap();
+        let s_town = app.world.map.nearest_buildable(town_pos, 2).unwrap();
+        app.world.apply(Command::BuildStation { pos: s_farm, name: "Farm".into() }).unwrap();
+        app.world.apply(Command::BuildStation { pos: s_town, name: "Town".into() }).unwrap();
+        app.world.apply(Command::BuildRoad { from: s_farm, to: s_town }).unwrap();
+        app.world.apply(Command::BuyTruck { station: 0 }).unwrap();
+        let cash = app.world.company.cash;
+
+        app.key("b");
+        let path = app.world.map.road_route(s_farm, s_town).unwrap();
+        let cut = path[1];
+        click_tile(&mut app, cut);
+        assert_eq!(app.tool, Tool::Bulldoze { start: Some(cut) });
+        click_tile(&mut app, cut);
+        assert!(!app.world.map.tile(cut).road, "road tile removed by two clicks");
+        assert_eq!(app.tool, Tool::Bulldoze { start: None });
+        assert!((cash - app.world.company.cash - ROAD_CLEAR_COST).abs() < 1e-6);
+        click_tile(&mut app, s_farm);
+        click_tile(&mut app, s_farm);
+        assert!(app.world.map.tile(s_farm).road, "a station tile is not removed");
+        assert!(app.toast.is_some(), "refusal shown as a toast");
+
+        app.key("escape");
+        app.open(WinKind::Vehicle(0));
+        click_button(&mut app, &mut c, &custom_action(Custom::Sell(0)));
+        assert!(app.world.vehicles[0].sold);
+        assert!(app.wins.iter().all(|w| w.kind != WinKind::Vehicle(0)), "sold truck's window closed");
+        app.key("v");
+        app.render(&mut c);
+        assert!(app.hits.iter().all(|h| h.action != custom_action(Custom::Open(WinKind::Vehicle(0)))), "sold truck not listed");
     }
 
     #[test]

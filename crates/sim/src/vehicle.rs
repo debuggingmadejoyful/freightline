@@ -10,6 +10,7 @@ pub const TRUCK_CAPACITY: f64 = 20.0;
 pub const TRUCK_SPEED: f64 = 8.0;
 pub const TRUCK_RUNNING: f64 = 3.0;
 pub const MAX_WAIT_DAYS: u32 = 10;
+pub const VEHICLE_LIFE_DAYS: u32 = 3600;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum OrderKind {
@@ -49,10 +50,20 @@ pub struct Vehicle {
     pub wait_days: u32,
     pub state: VehicleState,
     pub profit: f64,
+    #[serde(default = "default_price")]
+    pub price: f64,
+    #[serde(default)]
+    pub bought_day: u32,
+    #[serde(default)]
+    pub sold: bool,
+}
+
+fn default_price() -> f64 {
+    TRUCK_COST
 }
 
 impl Vehicle {
-    pub fn truck(name: String, pos: Pos) -> Self {
+    pub fn truck(name: String, pos: Pos, day: u32) -> Self {
         Vehicle {
             name,
             pos,
@@ -69,7 +80,15 @@ impl Vehicle {
             wait_days: 0,
             state: VehicleState::Idle,
             profit: 0.0,
+            price: TRUCK_COST,
+            bought_day: day,
+            sold: false,
         }
+    }
+
+    pub fn value(&self, day: u32) -> f64 {
+        let age = day.saturating_sub(self.bought_day) as f64;
+        (self.price * (1.0 - age / VEHICLE_LIFE_DAYS as f64)).max(0.0)
     }
 
     pub fn current_order(&self) -> Option<Order> {

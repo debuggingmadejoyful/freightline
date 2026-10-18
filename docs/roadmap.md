@@ -39,13 +39,12 @@ Done:
 Exit criterion met: the first_routes scenario can be built with the mouse and watched.
 
 Still to do before calling it closed:
-- Delete road and sell truck need sim commands first.
 - Shore sprites where water meets grass, foundations for multi-tile industries.
 - Dirty-rectangle or tile-culled drawing if a bigger map gets slow. Full redraw of a
   64x40 map at 1280x800 is fine today.
 - The vehicle shows Waiting for one tick after a full load (known from milestone 1).
 
-## Milestone 3: the economy on the map. Next
+## Milestone 3: the economy on the map. In progress, step 1 done 2026-10-18
 
 The difference from Transport Tycoon has to be visible on the map and in the decisions,
 not in a table. Everything here is instruments and one actor; no new economic mechanism.
@@ -67,6 +66,8 @@ not in a table. Everything here is instruments and one actor; no new economic me
 Build order, agreed 2026-10-18, cheapest and most visible first:
 
 1. Delete road and sell truck: sim commands, tests, CLI lines, a bulldozer tool.
+   Done 2026-10-18. Resale value depreciates straight-line to zero over ten years;
+   road clears at a quarter of its build cost. See `docs/economy.md`.
 2. Price overlay: client only, reads existing markets.
 3. Route estimate in the road tool and the truck window, plus the waiting explanation.
    Stop here and look before the sim grows.

@@ -3,7 +3,7 @@ use crate::company::{Company, LedgerCategory, MAX_LOAN};
 use crate::geom::Pos;
 use crate::goods::{Good, GoodId};
 use crate::industry::{Industry, IndustryId};
-use crate::map::{Map, ROAD_COST};
+use crate::map::{Map, ROAD_CLEAR_COST, ROAD_COST};
 use crate::station::{Station, StationId, BUILD_COST, CATCHMENT};
 use crate::town::{Town, TownId};
 use crate::vehicle::{Order, OrderKind, Vehicle, VehicleId, VehicleState, TRUCK_COST};
@@ -77,7 +77,9 @@ impl World {
         match cmd {
             Command::BuildRoad { from, to } => self.build_road(from, to),
             Command::BuildStation { pos, name } => self.build_station(pos, name),
+            Command::RemoveRoad { from, to } => self.remove_road(from, to),
             Command::BuyTruck { station } => self.buy_truck(station),
+            Command::SellTruck { vehicle } => self.sell_truck(vehicle),
             Command::SetOrders { vehicle, orders } => self.set_orders(vehicle, orders),
             Command::Borrow { amount } => {
                 if amount <= 0.0 || self.company.loan + amount > MAX_LOAN {
@@ -117,6 +119,41 @@ impl World {
         Ok(format!("built {} road tiles ({} long) for {cost:.0}", new_tiles.len(), path.len()))
     }
 
+    fn remove_road(&mut self, from: Pos, to: Pos) -> Result<String, String> {
+        let tiles: Vec<Pos> = self
+            .map
+            .rect_tiles(from, to)
+            .into_iter()
+            .filter(|&p| {
+                let t = self.map.tile(p);
+                t.road && t.station.is_none()
+            })
+            .collect();
+        if tiles.is_empty() {
+            return Err("no road there".into());
+        }
+        if let Some((_, v)) = self.live_vehicles().find(|(_, v)| tiles.contains(&v.pos)) {
+            return Err(format!("{} is in the way", v.name));
+        }
+        let cost = tiles.len() as f64 * ROAD_CLEAR_COST;
+        if !self.company.can_afford(cost) {
+            return Err(format!("need {cost:.0}, have {:.0}", self.company.cash));
+        }
+        for p in &tiles {
+            self.map.get_mut(*p).unwrap().road = false;
+        }
+        for v in self.vehicles.iter_mut().filter(|v| !v.sold) {
+            if v.path[v.path_idx..].iter().any(|p| tiles.contains(p)) {
+                v.path.clear();
+                v.path_idx = 0;
+                v.progress = 0.0;
+            }
+        }
+        let day = self.day;
+        self.company.book(day, LedgerCategory::Construction, -cost);
+        Ok(format!("removed {} road tiles for {cost:.0}", tiles.len()))
+    }
+
     fn build_station(&mut self, pos: Pos, name: String) -> Result<String, String> {
         let tile = self.map.get(pos).ok_or("off the map")?;
         if tile.station.is_some() {
@@ -154,10 +191,38 @@ impl World {
             return Err(format!("need {TRUCK_COST:.0}, have {:.0}", self.company.cash));
         }
         let id = self.vehicles.len();
-        self.vehicles.push(Vehicle::truck(format!("Truck {}", id + 1), pos));
         let day = self.day;
+        self.vehicles.push(Vehicle::truck(format!("Truck {}", id + 1), pos, day));
         self.company.book(day, LedgerCategory::Vehicles, -TRUCK_COST);
         Ok(format!("bought V{id} at S{station}"))
+    }
+
+    fn sell_truck(&mut self, vehicle: VehicleId) -> Result<String, String> {
+        let day = self.day;
+        let v = self.vehicles.get_mut(vehicle).ok_or("no such vehicle")?;
+        if v.sold {
+            return Err(format!("{} was already sold", v.name));
+        }
+        let value = v.value(day);
+        let written_off = v.cargo.map(|(g, q)| format!(", {q:.0} {} aboard written off", self.goods[g].name)).unwrap_or_default();
+        v.sold = true;
+        v.cargo = None;
+        v.orders.clear();
+        v.order_idx = 0;
+        v.path.clear();
+        v.path_idx = 0;
+        v.trail.clear();
+        v.progress = 0.0;
+        v.wait_days = 0;
+        v.state = VehicleState::Idle;
+        v.profit += value;
+        let name = v.name.clone();
+        self.company.book(day, LedgerCategory::Vehicles, value);
+        Ok(format!("sold {name} for {value:.0}{written_off}"))
+    }
+
+    pub fn live_vehicles(&self) -> impl Iterator<Item = (VehicleId, &Vehicle)> {
+        self.vehicles.iter().enumerate().filter(|(_, v)| !v.sold)
     }
 
     fn set_orders(&mut self, vehicle: VehicleId, orders: Vec<Order>) -> Result<String, String> {
@@ -226,11 +291,14 @@ impl World {
             i.tick();
         }
         for vid in 0..self.vehicles.len() {
-            self.step_vehicle(vid);
+            if !self.vehicles[vid].sold {
+                self.step_vehicle(vid);
+            }
         }
-        let running: f64 = self.vehicles.iter().map(|v| v.running_cost).sum();
-        for v in &mut self.vehicles {
+        let mut running = 0.0;
+        for v in self.vehicles.iter_mut().filter(|v| !v.sold) {
             v.profit -= v.running_cost;
+            running += v.running_cost;
         }
         let day = self.day;
         if running > 0.0 {
@@ -435,7 +503,7 @@ impl World {
                 "name": self.company.name,
                 "cash": self.company.cash.round(),
                 "loan": self.company.loan,
-                "vehicles": self.vehicles.len(),
+                "vehicles": self.live_vehicles().count(),
                 "stations": self.stations.len(),
             },
             "towns": self.towns.iter().enumerate().map(|(i, t)| serde_json::json!({
@@ -520,9 +588,8 @@ mod tests {
         assert!(bid > ask * 2.0, "bid {bid} ask {ask}");
     }
 
-    #[test]
-    fn a_grain_route_makes_money() {
-        let mut w = generate(5, 64, 48, 6);
+    fn grain_route(seed: u64) -> (World, IndustryId) {
+        let mut w = generate(seed, 64, 48, 6);
         let farms = w.industries.iter().enumerate().filter(|(_, i)| i.kind == IndustryKind::Farm);
         let (fid, farm_pos, town_pos) = farms
             .flat_map(|(fid, f)| w.towns.iter().map(move |t| (fid, f.pos, t.pos)))
@@ -542,6 +609,12 @@ mod tests {
             ],
         })
         .unwrap();
+        (w, fid)
+    }
+
+    #[test]
+    fn a_grain_route_makes_money() {
+        let (mut w, fid) = grain_route(5);
         assert!(w.stations[0].industries.contains(&fid));
         w.run(360);
         let totals = w.company.totals_since(0);
@@ -550,5 +623,52 @@ mod tests {
         assert!(sold > 0.0, "nothing sold");
         assert!(sold > bought * 1.2, "sold {sold} bought {bought}");
         assert!(w.vehicles[0].profit > 0.0, "truck lost money: {}", w.vehicles[0].profit);
+    }
+
+    #[test]
+    fn a_sold_truck_returns_its_depreciated_value_and_costs_nothing_more() {
+        let (mut w, _) = grain_route(5);
+        w.run(DAYS_PER_YEAR);
+        let before = w.company.cash;
+        let msg = w.apply(Command::SellTruck { vehicle: 0 }).unwrap();
+        assert!(msg.starts_with("sold Truck 1 for 5400"), "{msg}");
+        assert!((w.company.cash - before - 5400.0).abs() < 1e-6);
+        assert!(w.vehicles[0].sold);
+        assert_eq!(w.live_vehicles().count(), 0);
+        assert!(w.apply(Command::SellTruck { vehicle: 0 }).is_err());
+        let day = w.day;
+        w.run(30);
+        let totals = w.company.totals_since(day + 1);
+        assert_eq!(totals.get(&LedgerCategory::Running).copied().unwrap_or(0.0), 0.0);
+        assert_eq!(totals.get(&LedgerCategory::CargoBought).copied().unwrap_or(0.0), 0.0);
+        let reloaded = World::from_json(&w.to_json()).unwrap();
+        assert!(reloaded.vehicles[0].sold);
+    }
+
+    #[test]
+    fn removing_road_reroutes_or_strands_trucks_and_refuses_to_remove_under_one() {
+        let (mut w, _) = grain_route(5);
+        w.vehicles[0].speed = 1.0;
+        let mid_road = |w: &World| w.vehicles[0].state == VehicleState::Travelling && w.map.tile(w.vehicles[0].pos).station.is_none();
+        while !mid_road(&w) {
+            w.tick();
+        }
+        let on = w.vehicles[0].pos;
+        assert!(w.apply(Command::RemoveRoad { from: on, to: on }).unwrap_err().contains("in the way"));
+        let s0 = w.stations[0].pos;
+        assert_eq!(w.apply(Command::RemoveRoad { from: s0, to: s0 }).unwrap_err(), "no road there");
+        let path = w.map.road_route(w.stations[0].pos, w.stations[1].pos).unwrap();
+        let cut = path.iter().copied().find(|&p| p != on && w.map.tile(p).station.is_none()).unwrap();
+        let before = w.company.cash;
+        assert_eq!(w.apply(Command::RemoveRoad { from: cut, to: cut }).unwrap(), "removed 1 road tiles for 20");
+        assert!((before - w.company.cash - ROAD_CLEAR_COST).abs() < 1e-6);
+        assert!(!w.map.tile(cut).road);
+        assert!(w.map.road_route(w.stations[0].pos, w.stations[1].pos).is_none());
+        w.run(5);
+        assert_eq!(w.vehicles[0].state, VehicleState::NoRoute);
+        assert!(w.news.iter().any(|n| n.text.contains("cannot find a road")));
+        w.apply(Command::BuildRoad { from: cut, to: cut }).unwrap();
+        w.run(60);
+        assert_eq!(w.vehicles[0].state, VehicleState::Travelling);
     }
 }

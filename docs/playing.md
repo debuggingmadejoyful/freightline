@@ -23,14 +23,15 @@ Controls:
 | arrows | scroll |
 | space, `1`, `2`, `3` | pause, normal (1.5 s a day), fast, fastest |
 | `R` or the road button | road tool: click the start tile, then the end tile; the route and cost preview follow the cursor; keep clicking to chain; Esc to stop |
+| `B` or the dynamite button | bulldozer: click one corner, then the other; every road tile in the rectangle is removed at 20 each, station tiles and tiles under a truck excepted |
 | `S` or the station button | station tool: click a tile; the catchment outline and the name it will get follow the cursor |
 | `T` or Buy | buy a truck at the station you click; its window opens |
-| truck window | Load or Unload a good, then click the station; click an order to remove it |
+| truck window | Load or Unload a good, then click the station; click an order to remove it; Sell shows the resale value and sells on click |
 | `V`, `F`, `P`, `H` | trucks, finances, prices, help |
 | Esc | cancel the tool, else close the top window |
 
 The toolbar has, left to right: pause, fast, fastest, finances, trucks, towns, industries,
-prices, road, station, buy truck, news, save, help. The status bar shows the date and
+prices, road, bulldozer, station, buy truck, news, save, help. The status bar shows the date and
 speed, the last message or headline, and cash. News opens a newspaper at the bottom of the
 screen; click it to dismiss.
 
@@ -61,8 +62,10 @@ script first, then `--days` more days.
 | `digest` | the JSON summary a generator would receive |
 | `near T0` / `near I3` | nearest buildable tile to a town or industry, for placing a station |
 | `road X1 Y1 X2 Y2` | build road along the cheapest route over existing road and buildable land; 80 per new tile |
+| `bulldoze X1 Y1 [X2 Y2]` | remove every road tile in the rectangle, 20 each; station tiles stay; refused while a truck stands on one |
 | `station X Y [name]` | road station, 1,500; serves everything within 4 tiles (Chebyshev) |
 | `truck S0` | buy a truck at a station, 6,000 |
+| `sell V0` | sell a truck for its resale value, 6,000 falling to 0 over ten years; cargo aboard is lost |
 | `orders V0 load:S0:grain unload:S1:grain` | replace a vehicle's orders; goods by name or id |
 | `run [days]` | advance; prints date, cash, and any news since the last run |
 | `strike I2 [days]` | external event: industry stops producing |

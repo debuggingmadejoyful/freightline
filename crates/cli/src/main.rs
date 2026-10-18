@@ -121,9 +121,21 @@ impl Session {
                     None => "nothing buildable nearby".into(),
                 }
             }
+            "bulldoze" => {
+                let n = ints(&toks[1..], 2)?;
+                let (x2, y2) = match ints(&toks[1..], 4) {
+                    Ok(m) => (m[2], m[3]),
+                    Err(_) => (n[0], n[1]),
+                };
+                self.apply(Command::RemoveRoad { from: Pos::new(n[0], n[1]), to: Pos::new(x2, y2) })?
+            }
             "truck" => {
                 let s = parse_id(toks.get(1).copied(), 'S')?;
                 self.apply(Command::BuyTruck { station: s })?
+            }
+            "sell" => {
+                let v = parse_id(toks.get(1).copied(), 'V')?;
+                self.apply(Command::SellTruck { vehicle: v })?
             }
             "orders" => {
                 let v = parse_id(toks.get(1).copied(), 'V')?;
@@ -191,8 +203,10 @@ const HELP: &str = "\
 map | towns | industries | stations | vehicles | prices | money | news | date | digest
 near T0|I3                  nearest buildable tile to a town or industry
 road X1 Y1 X2 Y2            build road along the cheapest route
+bulldoze X1 Y1 [X2 Y2]      remove road in that rectangle, 20 a tile
 station X Y [name]          build a road station (catchment 4 tiles)
 truck S0                    buy a truck at a station
+sell V0                     sell a truck at its depreciated value
 orders V0 load:S0:grain unload:S1:grain ...
 run [days]                  advance the simulation
 strike I2 [days]            external event: strike at an industry
