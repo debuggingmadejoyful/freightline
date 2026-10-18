@@ -64,6 +64,18 @@ not in a table. Everything here is instruments and one actor; no new economic me
   feels a spread being eaten. Competitor stations and trucks drawn in its colour.
 - Sim commands for delete road and sell truck, so a route can be unwound.
 
+Build order, agreed 2026-10-18, cheapest and most visible first:
+
+1. Delete road and sell truck: sim commands, tests, CLI lines, a bulldozer tool.
+2. Price overlay: client only, reads existing markets.
+3. Route estimate in the road tool and the truck window, plus the waiting explanation.
+   Stop here and look before the sim grows.
+4. Price history: the sim samples each market every few days, capped at ten years, so it
+   survives save and load; charts in the windows and a graph window.
+5. Routes window: client only, groups trucks by identical order sets.
+6. One competitor: the sim gets multiple companies with an owner on stations and vehicles
+   and a ledger each, and a strategy that builds the best spread it can afford.
+
 Exit criterion: a new player can find a profitable route from the map alone, build it,
 and see the competitor shrink its margin within a year.
 

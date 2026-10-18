@@ -70,3 +70,7 @@ is invisible in the UI. Decided to want both halves equally, to alternate milest
 between them, and to put instruments before rail. Two rules added to `docs/vision.md`,
 roadmap rewritten through milestone 8 including nuclear and space. Next session starts
 milestone 3, the economy on the map.
+
+Next session: start milestone 3 at step 1 of its build order in `docs/roadmap.md`. The
+client is checked with `freightline-gui shot`; see the graphical client section of
+`docs/architecture.md`. Reference numbers for the economy are unchanged from milestone 1.
